@@ -1,0 +1,47 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 1
+scenario:
+  task_id: onetrans-kuaisar
+  adapter: onetrans
+  goal: Improve OneTrans click AUC on the first 204800 KuaiSAR validation samples.
+  source_mode: source
+  repository: ../../tasks/onetrans/source
+  task_manifest: ../../tasks/onetrans/task.json
+  metric: auc
+  direction: max
+  protocol_id: autorse-public-v2-onetrans-first204800
+  seed: 2024
+  command_timeout: 43200
+  # Each update includes eight accumulated microbatches; fixed scoring is unchanged.
+  execution:
+    max_optimizer_steps: 40
+run_root: ../../runs
+methods:
+  retrieve_knowledge: [task_diagnostics, historical_experience]
+  generate_proposals: learned_generation
+  apply_update: [context_memory, research_model, research_tools]
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.learned_generation: direct_llm
+  select_proposal.model_estimate: direct_llm
+  build_plan.training_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.default: mini_swe
+  run_training.default: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.reflective_summary: direct_llm
+acceptance:
+  assigned:
+    - learned_generation
+    - research_tools
+    - research_model
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  wall_time_seconds: 172800

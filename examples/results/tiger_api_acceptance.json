@@ -1,0 +1,79 @@
+{
+  "task": "tiger",
+  "source_run_id": "tiger-c2b835edf632",
+  "recorded_date": "2026-11-20",
+  "entry_point": "openrse run tiger",
+  "model": "openai/deepseek-v4.1-flash",
+  "backend": "litellm",
+  "run_limits": {
+    "max_rounds": 1,
+    "max_calls": 50
+  },
+  "protocol_id": "beauty-full-validation/beam30/top10/60300b07315397fcaeabd94259fd6acbe2da86276e23eacdfe006adf0fb874ca",
+  "scope": "formal_step_execution",
+  "ok": false,
+  "observed": 2,
+  "assigned": 5,
+  "instances": [
+    {
+      "method": "open",
+      "execution": "step_completed",
+      "step_receipts": [
+        {
+          "phase": "main",
+          "key": "step:001:resolve_scope"
+        }
+      ]
+    },
+    {
+      "method": "task_diagnostics",
+      "execution": "step_completed",
+      "step_receipts": [
+        {
+          "phase": "main",
+          "key": "step:001:retrieve_knowledge"
+        }
+      ]
+    },
+    {
+      "method": "fixed_protocol",
+      "execution": "selected_only",
+      "step_receipts": []
+    },
+    {
+      "method": "effect_analysis",
+      "execution": "selected_only",
+      "step_receipts": []
+    },
+    {
+      "method": "segment_diagnostics",
+      "execution": "selected_only",
+      "step_receipts": []
+    }
+  ],
+  "provider_responses": 33,
+  "provider_attempts": 33,
+  "unknown_cost_calls": 33,
+  "baseline_ndcg_at_10": 0.01718261224835231,
+  "champion": "baseline",
+  "candidate_experiments": {
+    "evaluated": 0,
+    "failed": 1,
+    "planned": 1,
+    "recorded": 1,
+    "succeeded": 0
+  },
+  "candidate_ndcg_at_10": null,
+  "failed_step": "analyze_repository",
+  "failure": {
+    "analyzer_calls": 28,
+    "accepted_submissions": 0,
+    "termination": "LimitsExceeded",
+    "cause": "The Windows Git Bash launcher truncated long heredoc commands before their delimiters and the submit action."
+  },
+  "notes": [
+    "The original run resumed after repairing the proposal-to-plan handoff.",
+    "The repository-analysis subagent did not submit a valid result before training or evaluating the candidate.",
+    "Formal step evidence records execution. Individual method effect requires separate controls."
+  ]
+}

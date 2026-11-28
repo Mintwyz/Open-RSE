@@ -1,0 +1,23 @@
+# Real model + CPU task. Linux + Bash; native Windows may use live_windows.yaml.
+run_root: ../runs
+scenario:
+  task_id: live-demo-regression
+  adapter: demo
+  repository: ../examples/toy_recommender
+  metric: mse
+  direction: min
+  protocol_id: demo-validation-v1
+  constraints:
+    - Only change the learning_rate value in model.json; preserve training and prediction logic.
+model:
+  backend: litellm
+  model_name: openai/YOUR_MODEL_ID
+  api_key_env: OPENRSE_API_KEY
+  api_base_env: OPENRSE_API_BASE
+  max_tokens: 4096
+budget:
+  max_rounds: 2
+  max_calls: 1000
+  max_cost: 10
+  wall_time_seconds: 7200
+

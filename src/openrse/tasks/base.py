@@ -1,0 +1,20 @@
+from pathlib import Path
+from typing import Protocol
+
+from openrse.contracts import CommandSpec, ExperimentPlan, ScenarioSpec
+
+
+class InvalidProposalAction(ValueError):
+    """The task adapter cannot apply the proposed action under its protocol."""
+
+
+class TaskAdapter(Protocol):
+    def inspect(self, scenario: ScenarioSpec) -> dict: ...
+    def checks_command(self, scenario: ScenarioSpec, workspace: Path) -> CommandSpec: ...
+    def training_command(self, scenario: ScenarioSpec, plan: ExperimentPlan,
+                         workspace: Path, artifacts: Path) -> CommandSpec: ...
+    def validation_command(self, scenario: ScenarioSpec, workspace: Path,
+                           artifacts: Path) -> CommandSpec: ...
+    def read_evaluation(self, artifacts: Path) -> dict[str, float]: ...
+    def required_artifacts(self) -> list[str]: ...
+

@@ -1,0 +1,374 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-24",
+  "run_id": "a50babc0727d",
+  "task": "tiger",
+  "scope": "Local API/GPU workflow execution evidence, not independent behavioral or algorithmic acceptance.",
+  "controller_status": "completed",
+  "research_outcome": "all_measured",
+  "stop_reason": "max_rounds",
+  "model": "openai/deepseek-v4.1-flash",
+  "executor": "local",
+  "training_mode": "fixed_checkpoint",
+  "network_weights_retrained": false,
+  "seed": 2024,
+  "protocol_id": "beauty-full-validation/beam30/top10/60300b07315397fcaeabd94259fd6acbe2da86276e23eacdfe006adf0fb874ca",
+  "framework": {
+    "base_git_commit": "961058deee965394215bd94c013b43c13aa46943",
+    "source_sha256": "76ec19d285541b087f086f9adae6e3410d580ef8d73e4a4fe1dbb6f81ee0d951",
+    "packages": {
+      "litellm": "1.109.1",
+      "mini-swe-agent": "2.4.6",
+      "numpy": "2.5.5",
+      "openrse": "0.1.0",
+      "pydantic": "2.14.3"
+    },
+    "controller_python": "3.13.3",
+    "note": "The run used local uncommitted framework changes; the base Git commit alone does not identify the executed source."
+  },
+  "task_runtime": {
+    "cuda": "12.8",
+    "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "nccl_available": false,
+    "platform": "Windows/AMD64",
+    "python_version": "3.10.16",
+    "torch": "2.7.0+cu128"
+  },
+  "budget": {
+    "configured": {
+      "max_calls": 150,
+      "max_cost": 5.0,
+      "max_rounds": 2,
+      "wall_time_seconds": 3600.0
+    },
+    "calls": 104,
+    "tokens": 3270934,
+    "provider_responses": 104,
+    "unknown_cost_calls": 104,
+    "cost_status": "unknown"
+  },
+  "execution_coverage": {
+    "assigned": 5,
+    "observed": 5,
+    "atomic_receipts": 5,
+    "execution_complete": true,
+    "methods": [
+      "open",
+      "task_diagnostics",
+      "fixed_protocol",
+      "effect_analysis",
+      "segment_diagnostics"
+    ],
+    "release_accepted": null,
+    "behavior_evidence": {
+      "positive_controls": "unverified",
+      "negative_controls": "unverified",
+      "downstream_consumption": "unverified",
+      "release_audit": "scripts/research_matrix.py audit"
+    }
+  },
+  "rounds": [
+    {
+      "round": "000",
+      "experiment_id": "baseline",
+      "parent_id": null,
+      "change": "Unchanged baseline.",
+      "status": "success",
+      "disposition": "measured",
+      "attempt_count": 1,
+      "code_sha256": "63d24f048793a516da07afcf7cb7077e4913922df17fca5c540c0c8dab1d2568",
+      "parent_code_sha256": "63d24f048793a516da07afcf7cb7077e4913922df17fca5c540c0c8dab1d2568",
+      "changed_files": [],
+      "metrics": {
+        "mrr_at_10": 0.01251858760466729,
+        "ndcg_at_10": 0.01718261224835231,
+        "ndcg_at_5": 0.012982217220669185,
+        "recall_at_10": 0.03268792201404105,
+        "recall_at_5": 0.019675356615838663
+      },
+      "diagnostics": {
+        "users": 22363,
+        "generated_beams": 670890,
+        "device": "cuda",
+        "catalog_item_coverage_at_10": 0.022229567804313694,
+        "mean_distinct_codes_at_10": 6.057774001699236,
+        "mean_recommended_popularity": 114.60363546930198,
+        "catalog_valid_beam_fraction": 0.9448642847560703,
+        "short_history_ndcg_at_10": 0.017444051190465444
+      },
+      "artifact_sha256": {
+        "checkpoint": "60300b07315397fcaeabd94259fd6acbe2da86276e23eacdfe006adf0fb874ca",
+        "metrics": "56604bd4b731adec06c1fedfda9131439a606c971f86ae6d72d9145ff99a2528",
+        "protocol": "f7d944ab424d4b60a10dc52a8cd6f9870a3ef29d0e4a579e2889e029e9c7a0d6",
+        "truth": "7b08f5fa688c5615493a3923353b02bce6b6b7414e2dc84b526ba80f6ec5cfd0",
+        "validation": "faac2ff87d8dbc46c7172eb69c4072a29abc5179a025adc4a4d980d4fc7de74f"
+      },
+      "provider_calls": {},
+      "provider_call_total": 0,
+      "timings_seconds": {
+        "training": 0.6502113342285156,
+        "validation": 98.92133665084839
+      },
+      "segment_ndcg_at_10": {
+        "long": {
+          "current": 0.0169115776875077,
+          "users": 10980
+        },
+        "short": {
+          "current": 0.017444051190465444,
+          "users": 11383
+        }
+      }
+    },
+    {
+      "round": "001",
+      "experiment_id": "exp-001",
+      "parent_id": "baseline",
+      "change": "Catalog semantic-ID prefix trie constrains beam generation and deduplicates recommendations.",
+      "status": "success",
+      "disposition": "measured",
+      "attempt_count": 1,
+      "code_sha256": "d5616b089ebe15866d1eb65933548da0ea5846489149bf2be69c251e55131f94",
+      "parent_code_sha256": "63d24f048793a516da07afcf7cb7077e4913922df17fca5c540c0c8dab1d2568",
+      "changed_files": [
+        "evaluate.py",
+        "trie_decoding.py"
+      ],
+      "metrics": {
+        "mrr_at_10": 0.012538710128478943,
+        "ndcg_at_10": 0.017236677418776995,
+        "ndcg_at_5": 0.012982217220669185,
+        "recall_at_10": 0.032866788892366855,
+        "recall_at_5": 0.019675356615838663
+      },
+      "diagnostics": {
+        "users": 22363,
+        "generated_beams": 670890,
+        "device": "cuda",
+        "catalog_item_coverage_at_10": 0.02140318981902322,
+        "mean_distinct_codes_at_10": 6.058757769530027,
+        "mean_recommended_popularity": 114.79269775969235,
+        "catalog_valid_beam_fraction": 1.0,
+        "short_history_ndcg_at_10": 0.017528761994902303
+      },
+      "artifact_sha256": {
+        "checkpoint": "60300b07315397fcaeabd94259fd6acbe2da86276e23eacdfe006adf0fb874ca",
+        "decoding_preflight": "73419d0b4a942934c53d9288ed1e2a48ad97665f005dc93d71babf833c6101b6",
+        "metrics": "1c774487b331a801f72ded62d9ad4d029fd6e71bc74744a9b34f74db80a873c8",
+        "protocol": "1355b3bcb37286a24d1334283f4b29471837564a244010e2223b7ca3fdbcb9e8",
+        "truth": "7b08f5fa688c5615493a3923353b02bce6b6b7414e2dc84b526ba80f6ec5cfd0",
+        "validation": "7a8ec59d995a8599ba67c7a46051a5f52744389d0123f4af167641fd33ee9a75"
+      },
+      "provider_calls": {
+        "generate_proposals": 1,
+        "select_proposal": 1,
+        "build_plan": 1,
+        "analyze_repository": 16,
+        "implement_and_check": 27,
+        "analyze_result": 1,
+        "distill_experience": 1
+      },
+      "provider_call_total": 48,
+      "timings_seconds": {
+        "training": 0.7937140464782715,
+        "validation": 124.23121690750122
+      },
+      "segment_ndcg_at_10": {
+        "long": {
+          "current": 0.016933872434256557,
+          "delta": 2.2294746748856287e-05,
+          "parent": 0.0169115776875077,
+          "users": 10980
+        },
+        "short": {
+          "current": 0.017528761994902303,
+          "delta": 8.471080443685913e-05,
+          "parent": 0.017444051190465444,
+          "users": 11383
+        }
+      },
+      "llm_hypothesis_verdict": "supported",
+      "preflight_checks": [
+        {
+          "name": "decoding",
+          "users": 32,
+          "user_ids_sha256": "921b566ab44692669d81d560e071d5f5fcd4b98948fc62227de15fb96a40b2a5",
+          "passed": true,
+          "generated_beams": 960,
+          "predictions_sha256": "e4289bf88861b80bb9b94f2fa040957dafa3f62a22bddc876715e8c41bcba086"
+        }
+      ]
+    },
+    {
+      "round": "002",
+      "experiment_id": "exp-002",
+      "parent_id": "exp-001",
+      "change": "Training-history item co-occurrence and popularity rerank the parent candidate pool.",
+      "status": "success",
+      "disposition": "measured",
+      "attempt_count": 1,
+      "code_sha256": "2b8ac7744fbb22189f01b159d9732ae1d2d4df6e389c9b9d58b802e3efda3443",
+      "parent_code_sha256": "d5616b089ebe15866d1eb65933548da0ea5846489149bf2be69c251e55131f94",
+      "changed_files": [
+        "calibrate.py",
+        "evaluate.py",
+        "rerank.py"
+      ],
+      "metrics": {
+        "mrr_at_10": 0.018255707237507534,
+        "ndcg_at_10": 0.024499891217184867,
+        "ndcg_at_5": 0.019888084674688482,
+        "recall_at_10": 0.044940303179358765,
+        "recall_at_5": 0.03063095291329428
+      },
+      "diagnostics": {
+        "users": 22363,
+        "generated_beams": 670890,
+        "device": "cuda",
+        "catalog_item_coverage_at_10": 0.04371539542186596,
+        "mean_distinct_codes_at_10": 8.946608236819747,
+        "mean_recommended_popularity": 140.89412869471894,
+        "catalog_valid_beam_fraction": 1.0,
+        "short_history_ndcg_at_10": 0.023810477355122994
+      },
+      "artifact_sha256": {
+        "calibration": "74fc402bda8873f32739b3353e7c2276737f7b88172fec65dbb86c19d64ee5fb",
+        "checkpoint": "60300b07315397fcaeabd94259fd6acbe2da86276e23eacdfe006adf0fb874ca",
+        "decoding_preflight": "9f2da58d0ee73ae82718d18606040b8bc38e13efcb24e9ac1e15546c97f509cb",
+        "metrics": "1173fa9cdc0d1820a6232ac4e8d07cae0362bdc147c3f72f608dffd354e0754d",
+        "protocol": "0940e7be0a462037d7a2094ab7e6b05773c4dc2836312c8773ddc0477e5ce723",
+        "truth": "7b08f5fa688c5615493a3923353b02bce6b6b7414e2dc84b526ba80f6ec5cfd0",
+        "validation": "d51662fc771ba3258be0ea36fa77ff744099098d3f9b703b97d5dd7724de02b6"
+      },
+      "provider_calls": {
+        "generate_proposals": 1,
+        "select_proposal": 1,
+        "build_plan": 1,
+        "analyze_repository": 24,
+        "implement_and_check": 27,
+        "analyze_result": 1,
+        "distill_experience": 1
+      },
+      "provider_call_total": 56,
+      "timings_seconds": {
+        "training": 129.73536801338196,
+        "validation": 435.41915678977966
+      },
+      "segment_ndcg_at_10": {
+        "long": {
+          "current": 0.02521460870278143,
+          "delta": 0.008280736268524873,
+          "parent": 0.016933872434256557,
+          "users": 10980
+        },
+        "short": {
+          "current": 0.023810477355122994,
+          "delta": 0.00628171536022069,
+          "parent": 0.017528761994902303,
+          "users": 11383
+        }
+      },
+      "llm_hypothesis_verdict": "supported",
+      "preflight_checks": [
+        {
+          "name": "decoding",
+          "users": 32,
+          "user_ids_sha256": "921b566ab44692669d81d560e071d5f5fcd4b98948fc62227de15fb96a40b2a5",
+          "passed": true,
+          "generated_beams": 960,
+          "predictions_sha256": "ccefbeda7dfa1937509e562a8a55e2fae798b848728ec51fbf9b4aac72b4c4e2"
+        },
+        {
+          "name": "parent_ranking",
+          "users": 256,
+          "user_ids_sha256": "be691cff688c2df2fb2a33f12c6123e99cbd7083194cadc9c48fb780ab4fc4ea",
+          "passed": true,
+          "parent_id": "exp-001",
+          "parent_sha256": "7a8ec59d995a8599ba67c7a46051a5f52744389d0123f4af167641fd33ee9a75",
+          "parameters": {
+            "cooccurrence_weight": 0.0,
+            "popularity_weight": 0.0
+          },
+          "mismatched_users": 0,
+          "generated_beams": 7680,
+          "predictions_sha256": "4b61d105f596983627837d6042c50a3854911e64824b1f707e37ffd157d79053"
+        }
+      ]
+    }
+  ],
+  "calibration": {
+    "cooccurrence_weight": 4.0,
+    "popularity_weight": 0.25,
+    "history_window": 25,
+    "cooc_beta": 1.0,
+    "max_cooc_items": 20000,
+    "max_cooc_per_item": 200,
+    "max_cooc_pairs": 20000000,
+    "holdout_users": 2237,
+    "holdout_ndcg_at_10": 0.02773817949791168,
+    "holdout_ndcg_at_5": 0.0219337449877873,
+    "holdout_champion_ndcg_at_10": 0.01565099001532622,
+    "holdout_candidates_at_least_ten": 1.0,
+    "holdout_mean_candidates": 48.19982118909253,
+    "holdout_cooccurrence_pairs": 1184157,
+    "grid_trials": 288,
+    "seed": 2024,
+    "beam": 30,
+    "users_with_ten_candidates": 2237,
+    "holdout_candidate_recall": 0.07778274474742959,
+    "holdout_best_ndcg_at_10": 0.02773817949791168,
+    "plateau_tolerance": 0.99,
+    "catalog_items": 12101
+  },
+  "champion": "exp-002",
+  "baseline_comparison": {
+    "baseline": 0.01718261224835231,
+    "champion": 0.024499891217184867,
+    "delta": 0.007317278968832556,
+    "direction": "max",
+    "improved": true,
+    "metric": "ndcg_at_10"
+  },
+  "memory_version": 2,
+  "feedback_consumption": {
+    "previous_trial": "The second proposal cites the first formal result and shifts from catalog validity to personalized reranking.",
+    "memory": "The second repository-analysis and implementation tasks received memory-exp-001; direct proposal calls used previous_trial and task_diagnostics, not historical_experience."
+  },
+  "known_limitations": {
+    "formal_label_access": {
+      "status": "confirmed",
+      "stage": "round 002 repository analysis",
+      "observation": "The analysis agent loaded and copied formal validation targets and computed hits@10 for 32 validation users. The recorded hit count was zero.",
+      "evidence": {
+        "path_relative_to_run": "rounds/002/agents/analyze/trajectory.json",
+        "sha256": "70c6a4b27f2e65158d36f7098baa96b1ed7252db2a589de67897b2d6d2f588b1",
+        "message_indices_zero_based": [
+          39,
+          41,
+          48,
+          50,
+          51,
+          52
+        ]
+      },
+      "parameter_search": "The observed 288-combination calibration used a chronological inner holdout of 2237 training users. The reviewed trajectory did not show formal-target grid search or algorithm selection using formal-target comparisons.",
+      "impact": "The run demonstrates workflow completion but does not establish an inaccessible-label evaluation boundary or independent held-out generalization."
+    },
+    "method_acceptance": "Five assigned methods have execution receipts; positive/negative controls and independent behavior acceptance remain unverified.",
+    "hypothesis_verdict": "supported is an LLM interpretation of measured evidence, not a causal proof.",
+    "timings": "Stage wall times include setup and inference; they are not pure GPU utilization measurements."
+  },
+  "provenance": {
+    "source_files_relative_to_run": [
+      "state.sqlite",
+      "acceptance.json",
+      "config.resolved.yaml",
+      "rounds/000/artifacts/metrics.json",
+      "rounds/001/result.json",
+      "rounds/002/result.json",
+      "rounds/002/artifacts/calibration.json"
+    ],
+    "raw_artifacts_included": false,
+    "sanitization": "Contains selected metrics, counts and hashes only; excludes credentials, absolute workstation paths, raw trajectories, user data and model weights."
+  }
+}

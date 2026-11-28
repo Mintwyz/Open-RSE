@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openrse"
+version = "0.1.0"
+description = "A workflow harness for autonomous recommendation engineering"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "numpy>=1.24,<3"]
+
+[project.optional-dependencies]
+agent = ["mini-swe-agent @ git+https://github.com/SWE-agent/mini-swe-agent.git@04d809ceab9df28f9adaed044884180159172930"]
+dev = ["pytest>=8,<10"]
+# Combined training dependencies from the pinned AutoRSE public task environments.
+tasks = [
+    "torch>=2.1,<3", "numpy>=1.24,<2", "pandas>=2,<3", "PyYAML>=6,<7",
+    "polars==1.40.1", "pyarrow", "h5py", "keras_preprocessing",
+    "scikit-learn>=1.3,<2", "scipy", "tensorboard>=2.14", "tqdm>=4.66",
+]
+
+[project.scripts]
+openrse = "openrse.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Mintwyz/Open-RSE"
+Issues = "https://github.com/Mintwyz/Open-RSE/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+openrse = ["prompts/**/*.md", "ui/*.html"]
+
+[tool.setuptools.data-files]
+"share/openrse/configs" = ["configs/movielens.yaml"]
+"share/openrse/configs/tasks" = ["configs/tasks/*.yaml"]
+"share/openrse/sources/papers/intsr" = ["sources/papers/intsr/*.md"]
+"share/openrse/examples/movielens" = ["examples/movielens/model.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+

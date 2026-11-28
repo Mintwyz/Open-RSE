@@ -1,0 +1,56 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 1
+run_root: ../../runs
+scenario:
+  task_id: tiger-beauty-decoding
+  adapter: tiger
+  goal: Improve TIGER full-catalog Beauty NDCG@10 under the selected training and decoding protocol.
+  source_mode: source
+  repository: ../../tasks/tiger_beauty/source
+  task_manifest: ../../tasks/tiger_beauty/task.json
+  metric: ndcg_at_10
+  direction: max
+  protocol_id: beauty-full-validation/beam30/top10/unprepared
+  seed: 2024
+  command_timeout: 900
+  constraints:
+    - "Full Beauty public validation, beam=30, ten unique unseen catalog items per user."
+    - "Never read validation targets or test labels in candidate recommendation code. Do not modify the harness or fixed evaluator."
+methods:
+  build_plan: decoding_plan
+  resolve_scope: open
+  retrieve_knowledge: task_diagnostics
+  evaluate: fixed_protocol
+  analyze_result: [effect_analysis, segment_diagnostics, hypothesis_analysis]
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.evidence_reasoning: direct_llm
+  select_proposal.model_estimate: direct_llm
+  build_plan.decoding_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.default: mini_swe
+  run_training.default: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.reflective_summary: direct_llm
+acceptance:
+  assigned:
+    - open
+    - task_diagnostics
+    - model_estimate
+    - fixed_protocol
+    - effect_analysis
+    - segment_diagnostics
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  max_calls: 1000
+  max_cost: 5
+  wall_time_seconds: 7200
+agent_step_limit: 80
+agent_timeout: 1200

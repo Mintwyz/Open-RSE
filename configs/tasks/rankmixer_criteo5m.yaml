@@ -1,0 +1,51 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 2
+scenario:
+  task_id: rankmixer-criteo5m
+  adapter: rankmixer
+  goal: Improve RankMixer validation AUC on the fixed Criteo-5M split.
+  source_mode: source
+  repository: ../../tasks/rankmixer/source
+  task_manifest: ../../tasks/rankmixer/task.json
+  metric: auc
+  direction: max
+  protocol_id: autorse-public-v2-rankmixer-full
+  seed: 2024
+  command_timeout: 43200
+  # Framework validation budget; fixed scoring still uses the full validation split.
+  execution:
+    max_optimizer_steps: 400
+run_root: ../../runs
+methods:
+  generate_proposals: explicit_search
+  retrieve_knowledge: [historical_experience, task_diagnostics]
+  distill_experience: [facts_only, reflective_summary, reusable_methods]
+  apply_update: context_memory
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.explicit_search: direct_llm
+  select_proposal.model_estimate: direct_llm
+  build_plan.training_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.default: mini_swe
+  run_training.default: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.reflective_summary: direct_llm
+  distill_experience.reusable_methods: direct_llm
+acceptance:
+  assigned:
+    - historical_experience
+    - facts_only
+    - reflective_summary
+    - reusable_methods
+    - context_memory
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  wall_time_seconds: 172800

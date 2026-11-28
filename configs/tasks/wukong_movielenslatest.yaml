@@ -1,0 +1,47 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 2
+probe_selection: implementation
+scenario:
+  task_id: wukong-movielenslatest
+  adapter: wukong
+  goal: Improve WuKong validation AUC on MovieLens Latest under the fixed data split.
+  source_mode: source
+  repository: ../../tasks/wukong/source
+  task_manifest: ../../tasks/wukong/task.json
+  metric: auc
+  direction: max
+  protocol_id: autorse-public-v2-wukong-full
+  seed: 2024
+  command_timeout: 43200
+run_root: ../../runs
+methods:
+  retrieve_knowledge: [task_diagnostics, historical_experience]
+  generate_proposals: explicit_search
+  select_proposal: probe_screening
+  build_plan: training_plan
+  apply_update: [context_memory, selection_statistics]
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.explicit_search: direct_llm
+  build_plan.training_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.default: mini_swe
+  run_training.default: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.reflective_summary: direct_llm
+acceptance:
+  assigned:
+    - explicit_search
+    - probe_screening
+    - training_plan
+    - selection_statistics
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  wall_time_seconds: 172800

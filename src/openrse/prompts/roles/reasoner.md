@@ -1,0 +1,1 @@
+Inspect the supplied evidence for this research decision. Preserve source files. Return the requested typed object under data.result in the submission file. Cite existing evidence. Only the caller may run formal experiments or publish state.

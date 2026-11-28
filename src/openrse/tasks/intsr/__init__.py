@@ -1,0 +1,1 @@
+"""IntSR on Amazon Kindle."""

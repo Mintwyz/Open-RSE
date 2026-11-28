@@ -1,0 +1,58 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 1
+scenario:
+  task_id: intsr-kindle
+  adapter: intsr
+  goal: Improve the equal-weight mean of recommendation and search NDCG@10 on Kindle under the fixed candidate protocol.
+  source_mode: source
+  repository: ../../tasks/intsr/source
+  task_manifest: ../../tasks/intsr/task.json
+  metric: macro_ndcg_at_10
+  direction: max
+  protocol_id: autorse-public-v2-intsr-fixed100
+  seed: 2024
+  command_timeout: 43200
+  # Joint training is bounded in complete recommendation/search update cycles.
+  execution:
+    max_optimizer_steps: 1500
+  knowledge_paths:
+    - ../../sources/papers/intsr/intsr_2509.21179.md
+    - ../../sources/papers/intsr/unifiedssr_2310.13921.md
+    - ../../sources/papers/intsr/unisar_2404.09520.md
+  constraints:
+    - Preserve the fixed candidate sets and evaluate recommendation and search separately.
+    - Rank using only information available at prediction time and report their equal-weight Macro NDCG@10.
+run_root: ../../runs
+methods:
+  generate_proposals: explicit_search
+  build_plan: feature_plan
+  resolve_scope: constrained
+  retrieve_knowledge: [paper_retrieval, task_diagnostics]
+  select_evidence: [result_feedback, process_feedback]
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.explicit_search: direct_llm
+  select_proposal.model_estimate: direct_llm
+  build_plan.feature_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.default: mini_swe
+  run_training.default: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.reflective_summary: direct_llm
+acceptance:
+  assigned:
+    - constrained
+    - paper_retrieval
+    - feature_plan
+    - result_feedback
+    - process_feedback
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  wall_time_seconds: 172800

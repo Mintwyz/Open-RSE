@@ -1,0 +1,27 @@
+# Copy to live_windows.yaml and set a model that supports native tool calls.
+# Configure API credentials and native Git Bash with openrse configure-api.
+run_root: ../runs
+scenario:
+  task_id: live-windows-demo
+  adapter: demo
+  repository: ../examples/toy_recommender
+  metric: mse
+  direction: min
+  protocol_id: demo-validation-v1
+  constraints:
+    - Only change learning_rate in model.json; preserve iterations, training and prediction code.
+model:
+  backend: litellm
+  model_name: openai/YOUR_MODEL_ID
+  api_key_env: OPENRSE_API_KEY
+  api_base_env: OPENRSE_API_BASE
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+agent_step_limit: 80
+agent_timeout: 1200
+budget:
+  max_rounds: 2
+  max_calls: 1000
+  max_cost: 5
+  wall_time_seconds: 7200
