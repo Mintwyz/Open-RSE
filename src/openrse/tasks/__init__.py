@@ -24,12 +24,6 @@ def get_adapter(name: str):
     if name in AUTORSE_ADAPTERS:
         module = import_module(f".{name}.adapter", __name__)
         return getattr(module, AUTORSE_ADAPTERS[name])()
-    if name == "movielens":
-        from .movielens import MovieLensAdapter
-        return MovieLensAdapter()
-    if name == "demo":
-        from .demo import DemoTaskAdapter
-        return DemoTaskAdapter()
     plugins = list(entry_points(group="openrse.task_adapters", name=name))
     if len(plugins) == 1:
         return plugins[0].load()()

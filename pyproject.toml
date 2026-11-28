@@ -12,7 +12,6 @@ dependencies = ["pydantic>=2,<3", "PyYAML>=6,<7", "numpy>=1.24,<3"]
 
 [project.optional-dependencies]
 agent = ["mini-swe-agent @ git+https://github.com/SWE-agent/mini-swe-agent.git@04d809ceab9df28f9adaed044884180159172930"]
-dev = ["pytest>=8,<10"]
 # Combined training dependencies from the pinned AutoRSE public task environments.
 tasks = [
     "torch>=2.1,<3", "numpy>=1.24,<2", "pandas>=2,<3", "PyYAML>=6,<7",
@@ -34,12 +33,5 @@ where = ["src"]
 openrse = ["prompts/**/*.md", "ui/*.html"]
 
 [tool.setuptools.data-files]
-"share/openrse/configs" = ["configs/movielens.yaml"]
 "share/openrse/configs/tasks" = ["configs/tasks/*.yaml"]
 "share/openrse/sources/papers/intsr" = ["sources/papers/intsr/*.md"]
-"share/openrse/examples/movielens" = ["examples/movielens/model.json"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-

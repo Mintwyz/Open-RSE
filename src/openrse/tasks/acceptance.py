@@ -26,7 +26,6 @@ def task_plan(task, config=None):
     if config.scenario.adapter != task or config.acceptance is None:
         raise ValueError(f"{task} requires its matching task configuration and acceptance assignment")
     assigned = config.acceptance.assigned
-    cases = import_module(f"openrse.tasks.{task}.verification").CASES
     if not assigned:
         raise ValueError(f"{task} has no assigned methods")
     phases = _phase_declarations(config)
@@ -36,7 +35,7 @@ def task_plan(task, config=None):
         raise ValueError("Harness override must target a selected atomic method: " + ", ".join(sorted(unused)))
     for phase, leaves in zip(phases, targets, strict=True):
         phase["harnesses"] = {key: value for key, value in config.harnesses.items() if key in leaves}
-    return dict(task=task, assigned_methods=assigned, offline_cases={m: cases.get(m) for m in assigned},
+    return dict(task=task, assigned_methods=assigned,
                 proposal_count=config.proposal_count, phases=phases)
 
 
@@ -200,7 +199,7 @@ def _summarize(report):
     report["scope"] = "named_workflow_execution"
     report["release_accepted"] = None
     report["behavior_evidence"] = {"positive_controls":"unverified","negative_controls":"unverified",
-                                    "downstream_consumption":"unverified","release_audit":"scripts/audit_runs.py"}
+                                    "downstream_consumption":"unverified"}
     phases = report["phases"]
     for key in ("provider_attempts", "provider_responses"):
         report[key] = sum(p.get(key, 0) for p in phases)
@@ -242,9 +241,8 @@ def _original_request(run_dir, report):
     config = load_archived_config(run_dir / "config.resolved.yaml")
     if config.scenario.adapter != report["task"] or report["task"] not in AUTORSE_ADAPTERS:
         raise ValueError("Previous acceptance report differs from its saved task")
-    # The original single-phase launcher assigned every entry in its task's case index.
-    cases = import_module(f"openrse.tasks.{report['task']}.verification").CASES
-    return dict(task=report["task"], assigned_methods=list(cases),
+    # Historical reports carry the methods assigned when the run was created.
+    return dict(task=report["task"], assigned_methods=[entry["method"] for entry in report["instances"]],
                 proposal_count=config.proposal_count,
                 phases=[dict(label="main", methods=config.methods.model_dump(), rounds=config.budget.max_rounds)]), config
 
@@ -300,8 +298,8 @@ def run_task(task, config, run_dir, *, require_api=True):
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / ".acceptance-owner").open("x", encoding="utf-8") as handle:
             handle.write(str(run_dir))
-    instances = {m: dict(method=m, offline_case=case, selected_in=[], step_receipts=[])
-                 for m, case in plan["offline_cases"].items()}
+    instances = {m: dict(method=m, selected_in=[], step_receipts=[])
+                 for m in plan["assigned_methods"]}
     phases = [dict(label=p["label"], run_dir=str(d), status="pending", provider_attempts=0, provider_responses=0)
               for p, d in zip(plan["phases"], phase_dirs)]
     report = dict(task=task, backend=config.model.backend, model=config.model.model_name, budget_contract=2,
@@ -358,7 +356,7 @@ def resume_task(run_dir):
 
 def _execute_phases(run_dir, report, plan, config):
     task = plan["task"]
-    profile = import_module(f"openrse.tasks.{task}.verification")
+    profile = import_module(f"openrse.tasks.{task}.spec")
     instances = {entry["method"]: entry for entry in report["instances"]}
     phases = report["phases"]
     base = config.model_copy(deep=True)
@@ -436,7 +434,7 @@ def preview_task(config, plan=None, *, check_coverage=True):
     for index, stage in enumerate(plan["phases"]):
         cfg = _phase_config(config, plan, stage)
         if task == "intsr" and not cfg.scenario.knowledge_paths:
-            from openrse.tasks.intsr.verification import knowledge_file
+            from openrse.tasks.intsr.spec import knowledge_file
             cfg.scenario.knowledge_paths = [knowledge_file(cfg)]
         selected = registry.selected(cfg, checkpoint_from_prior=bool(index and task == "onetrans"))
         for method in selected:

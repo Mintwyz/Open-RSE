@@ -15,14 +15,13 @@ from openrse.execution import ExecutionModule
 from openrse.proposal import ProposalModule
 from openrse.proposal.methods import ProbeSelectionError
 from openrse.methods import MethodRegistry, MethodServices
-from openrse.runtime.agent_runner import FakeAgentRunner, MiniAgentRunner
+from openrse.runtime.agent_runner import MiniAgentRunner
 from openrse.runtime.budget import BudgetExceeded, budget_session
 from openrse.runtime.llm import JsonReasoner
 from openrse.store import RunStore
 from openrse.tasks import get_adapter
 from openrse.tasks import AUTORSE_ADAPTERS
 from openrse.tasks.base import InvalidProposalAction
-from openrse.tasks.demo import DemoReasoner
 from openrse.runtime.jobs import LocalJobRunner
 from openrse.runtime.workspace import copy_workspace, file_digest, source_digest
 from openrse.workflow import write_json
@@ -39,10 +38,6 @@ class ResearchOrchestrator:
         check_executor_platform(self.config.scenario)
         if not baseline_only:
             check_model(self.config)
-        if self.config.model.backend == "fake" and self.config.scenario.adapter != "demo" and not baseline_only:
-            raise ValueError("Fake research decisions support only the demo. Use a real API for TIGER research.")
-        if self.config.model.backend == "scripted" and self.config.scenario.adapter == "demo":
-            raise ValueError("Use the fake backend for the CPU demo")
         local_runtime = check_task_runtime(self.config, baseline_only=baseline_only)
         if self.config.prepare_root is not None:
             from openrse.tasks.autorse.prepare import prepare_for_run
@@ -101,12 +96,7 @@ class ResearchOrchestrator:
             write_json(self.run_dir / "methods.resolved.json", selected_methods)
             write_json(self.run_dir / "definition.resolved.json", preview_definition(self.config))
             save_config(self.config, self.run_dir / "config.resolved.yaml")
-            if self.config.model.backend == "fake":
-                reasoner, runner = DemoReasoner(ledger), FakeAgentRunner(ledger)
-            elif self.config.model.backend == "scripted":
-                reasoner, runner = adapter.scripted_services(ledger)
-            else:
-                reasoner, runner = JsonReasoner(self.config.model, ledger), MiniAgentRunner(self.config.model, ledger)
+            reasoner, runner = JsonReasoner(self.config.model, ledger), MiniAgentRunner(self.config.model, ledger)
             # The shared execution service allows future selectors to run probes without
             # constructing another controller or bypassing the shared budget/store.
             def run_experiment(plan, ctx):
@@ -446,7 +436,7 @@ class ResearchOrchestrator:
         lines = ["# OpenRSE research run", "", f"Backend: {self.config.model.backend}",
                  f"Task: {self.config.scenario.task_id}; adapter={self.config.scenario.adapter}",
                  f"Protocol: {self.config.scenario.protocol_id}",
-                 "CPU demo is an engineering test; AutoRSE-derived public validation is not an official hidden-test score.",
+                 "AutoRSE-derived public validation is not an official hidden-test score.",
                  f"Stop: {reason}", f"Champion: {champion.experiment_id}",
                  f"Measured validation metrics: {champion.metrics}",
                  f"Controller status: {summary['controller_status']} (individual experiments may fail).",

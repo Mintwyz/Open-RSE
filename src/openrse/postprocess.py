@@ -18,12 +18,11 @@ from openrse.evolution.interfaces import DistillInput, EvidenceInput, UpdateInpu
 from openrse.execution.flow import ExecutionModule, _artifact_files, _file_hashes, _location
 from openrse.execution.interfaces import AnalysisInput
 from openrse.methods import MethodServices
-from openrse.runtime.agent_runner import FakeAgentRunner, MiniAgentRunner
+from openrse.runtime.agent_runner import MiniAgentRunner
 from openrse.runtime.workspace import runtime_manifest
 from openrse.runtime.llm import JsonReasoner
 from openrse.store import RunStore
 from openrse.tasks import get_adapter
-from openrse.tasks.demo import DemoReasoner
 from openrse.runtime.workspace import file_digest, source_digest
 from openrse.workflow import write_json
 
@@ -177,13 +176,8 @@ def postprocess(config, directory, *, registry=None):
             raise ValueError("Postprocessing needs the original framework source fingerprint")
         adapter.inspect(config.scenario)
         ledger = stack.enter_context(budget_session(store, config.budget))
-        if config.model.backend == "fake":
-            reasoner, runner = DemoReasoner(ledger), FakeAgentRunner(ledger)
-        elif config.model.backend == "scripted":
-            reasoner, runner = adapter.scripted_services(ledger)
-        else:
-            check_model(config)
-            reasoner, runner = JsonReasoner(config.model, ledger), PostprocessAgentRunner(config.model, ledger)
+        check_model(config)
+        reasoner, runner = JsonReasoner(config.model, ledger), PostprocessAgentRunner(config.model, ledger)
         services = MethodServices(
             config=config, store=store, reasoner=reasoner, runner=runner, adapter=adapter
         )

@@ -178,7 +178,7 @@ def validate_inputs(config, leaves, *, checkpoint_from_prior=False):
             raise ValueError("Explicit paper_retrieval requires at least one local .md/.txt knowledge source")
         for path in scenario.knowledge_paths:
             if config.prepare_root and scenario.adapter == "intsr" and not path.exists():
-                from openrse.tasks.intsr.verification import KNOWLEDGE_FILE
+                from openrse.tasks.intsr.spec import KNOWLEDGE_FILE
                 if path == config.prepare_root / KNOWLEDGE_FILE:
                     # The pinned upstream README arrives during preparation. The bound
                     # run checks it again before the first research step.

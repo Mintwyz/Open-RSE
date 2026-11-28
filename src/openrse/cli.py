@@ -66,7 +66,7 @@ def _task_result(report):
           f"{report['observed']}/{report['assigned']} | API responses/attempts: "
           f"{report['provider_responses']}/{report['provider_attempts']}")
     print(f"Atomic receipts: {report.get('atomic_receipts', 0)}/{report['assigned']}. "
-          "Behavior controls and downstream consumption require the separate release audit.")
+          "Step receipts do not establish recommendation improvement or causal validity.")
     if not report["ok"]:
         missing = [entry["method"] for entry in report["instances"] if not entry["step_receipts"]]
         if missing:
@@ -131,9 +131,6 @@ def main(argv=None) -> int:
     policy = sub.add_parser("prepare-policy", help="Fit an initial action model from measured research runs")
     policy.add_argument("--run-dir", type=Path, action="append", required=True)
     policy.add_argument("--output",type=Path, required=True)
-    ml = sub.add_parser("prepare-movielens", help="Prepare the fixed MovieLens archive for the CPU task")
-    ml.add_argument("--archive", type=Path, help="Existing original ml-100k.zip")
-    ml.add_argument("--root", type=Path, default=Path.cwd())
     prepare_parser = sub.add_parser("prepare-tiger", help="Prepare TIGER/Beauty for fixed decoding or independent source retraining")
     prepare_parser.add_argument("--training-mode", choices=["fixed_checkpoint", "retrain"],
                                 help="Override preparation mode from the canonical TIGER template")
@@ -184,10 +181,6 @@ def main(argv=None) -> int:
         if args.command == "prepare-policy":
             from openrse.evolution.policy import prepare_policy
             prepare_policy(args.run_dir,args.output)
-            return 0
-        if args.command == "prepare-movielens":
-            from openrse.tasks.movielens.prepare import prepare
-            print(prepare(args.root,args.archive))
             return 0
         if args.command == "prepare-tiger":
             from openrse.tasks.tiger.prepare import prepare

@@ -407,8 +407,6 @@ class Workbench:
         check_model(config)
         from openrse.config import check_task_runtime
         check_task_runtime(config)
-        if config.model.backend == "fake" and config.scenario.adapter != "demo":
-            raise ValueError("该任务需要真实 API 后端")
         return (config, schedule) if with_schedule else config
 
     def start(self, data):

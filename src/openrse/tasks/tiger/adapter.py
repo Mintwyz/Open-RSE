@@ -60,9 +60,6 @@ class TigerTaskAdapter:
         from .prepare import prepare_research
         return prepare_research(root, env, python, archive, config=config)
 
-    def scripted_services(self, ledger):
-        from .scripted import TigerDecisions, TigerRunner
-        return TigerDecisions(ledger, self), TigerRunner(ledger)
 
     def inspect(self, scenario):
         if scenario.task_manifest is None:

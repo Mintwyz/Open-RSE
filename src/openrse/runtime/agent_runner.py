@@ -34,37 +34,6 @@ def _write(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
-class FakeAgentRunner:
-    """Test-only implementation for the bundled toy task; it does not call a model."""
-
-    def __init__(self, ledger=None):
-        self.ledger = ledger
-
-    def run(self, request: AgentTask) -> AgentTaskResult:
-        request.output_dir.mkdir(parents=True, exist_ok=True)
-        trajectory = request.output_dir / "trajectory.json"
-        before = source_snapshot(request.workspace)
-        if self.ledger:
-            self.ledger.check()
-            self.ledger.record_call(0.0)
-        if request.role == "repo_analyzer":
-            data = {"files": list(before), "artifacts": []}
-            if request.context.get("required_feasibility_schema_in_data_result"):
-                data["result"] = {"decision": "ready", "summary": "The scripted setting is present in model.json.",
-                                  "evidence": ["model.json"], "blockers": [], "required_plan_changes": []}
-        else:
-            model_path = request.workspace / "model.json"
-            model = json.loads(model_path.read_text(encoding="utf-8"))
-            model.update(request.context.get("changes", {}))
-            _write(model_path, model)
-            data = {"files": ["model.json"], "artifacts": []}
-        _write(request.output_dir / "result.json", {"task_id": request.task_id,
-               "summary": "Deterministic fake worker completed the toy task.", "data": data})
-        _write(trajectory, {"backend": "fake", "task_id": request.task_id, "role": request.role,
-                            "source_before": before, "source_after": source_snapshot(request.workspace)})
-        submission = _validate_submission(request, before)
-        return AgentTaskResult(task_id=request.task_id, status="success", summary=submission.summary,
-                               data=submission.data, trajectory=trajectory)
 
 
 class _BudgetedModel:
@@ -226,7 +195,7 @@ class MiniAgentRunner:
 
     def run(self, request: AgentTask) -> AgentTaskResult:
         if self.config.backend != "litellm":
-            raise ModelConfigurationError("MiniAgentRunner requires backend: litellm; use FakeAgentRunner offline.")
+            raise ModelConfigurationError("MiniAgentRunner requires backend: litellm.")
         self.ledger.check()
         kwargs = provider_kwargs(self.config)
         try:

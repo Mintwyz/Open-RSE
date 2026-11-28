@@ -88,7 +88,7 @@ def validate_task_selection(config, leaves):
             raise ValueError(f"Requested {config.proposal_count} proposals but the baseline action space permits at most {count}")
 
 
-_ADAPTER_NAMES = sorted({*AUTORSE_ADAPTERS, "demo", "movielens",
+_ADAPTER_NAMES = sorted({*AUTORSE_ADAPTERS,
                          *(entry.name for entry in entry_points(group="openrse.task_adapters"))})
 _CATALOG_PROTOCOLS = {
     f"{source}/{training}" + ("/interventions" if interventions else ""): [

@@ -40,11 +40,6 @@ class PublicTaskAdapter:
 
         return prepare_settings_task(root, env, python, archive, self.spec, config=config)
 
-    def scripted_services(self, ledger):
-        from openrse.runtime.agent_runner import FakeAgentRunner
-        from .scripted import ControlledDecisions
-
-        return ControlledDecisions(ledger, self), FakeAgentRunner(ledger)
 
     def inspect(self, scenario):
         if not scenario.task_manifest or not scenario.task_manifest.is_file():

@@ -10,7 +10,7 @@ class Contract(BaseModel):
 
 
 class ModelConfig(Contract):
-    backend: Literal["fake", "litellm", "scripted"] = "fake"
+    backend: Literal["litellm"] = "litellm"
     model_name: str = ""
     api_key_env: str = "OPENRSE_API_KEY"
     api_base_env: str = "OPENRSE_API_BASE"
@@ -90,9 +90,9 @@ class ObservationSpec(Contract):
 
 
 class ScenarioSpec(Contract):
-    task_id: str = "demo-regression"
+    task_id: str
     goal: str = ""
-    adapter: str = Field(default="demo", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    adapter: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
     repository: Path
     source_mode: Literal["legacy", "source"] = "legacy"
     executor: Literal["local", "docker"] = "local"
@@ -105,7 +105,7 @@ class ScenarioSpec(Contract):
     python: str = ""
     metric: str = "mse"
     direction: Literal["min", "max"] = "min"
-    protocol_id: str = "demo-validation-v1"
+    protocol_id: str
     device: str | None = None
     seed: int = 2024
     constraints: list[str] = Field(default_factory=list)
