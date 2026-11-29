@@ -1,16 +1,16 @@
-# OPENRSE
+# OpenRSE
 
-OPENRSE 是自动化推荐算法工程师。在固定数据和评测协议下，Agent 分析代码、提出并实现改进，训练和评测候选，再根据结果继续研究。框架包含 Proposal、Execution、Evolution 三个模块、13 个步骤和 28 个可选方法实例，使用 mini-swe-agent 执行源码探索与修改。
+OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，Agent 分析代码、提出并实现改进，训练和评测候选，再根据结果继续研究。框架包含 Proposal、Execution、Evolution 三个模块、13 个步骤和 28 个可选方法实例，使用 mini-swe-agent 执行源码探索与修改。
 
 本仓库交付可运行框架及六类推荐任务。每个任务独立启动，默认执行基线和两轮研究。
 
 ## 安装
 
-需要 Python 3.10+、Git、Bash 和任务所需的 GPU 环境。Windows 建议使用短路径，例如 `D:\OPENRSE`。
+需要 Python 3.10+、Git、Bash 和任务所需的 GPU 环境。Windows 建议使用短路径，例如 `D:\OpenRSE`。
 
 ```sh
-git clone https://github.com/Mintwyz/OPENRSE.git
-cd OPENRSE
+git clone https://github.com/Mintwyz/OpenRSE.git
+cd OpenRSE
 python -m venv .venv
 ```
 
