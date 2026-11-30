@@ -17,7 +17,7 @@ from openrse.proposal.methods import ProbeSelectionError
 from openrse.methods import MethodRegistry, MethodServices
 from openrse.runtime.agent_runner import MiniAgentRunner
 from openrse.runtime.budget import BudgetExceeded, budget_session
-from openrse.runtime.llm import JsonReasoner
+from openrse.runtime.llm import InvalidPlanOutput, JsonReasoner
 from openrse.store import RunStore
 from openrse.tasks import get_adapter
 from openrse.tasks import AUTORSE_ADAPTERS
@@ -158,6 +158,10 @@ class ResearchOrchestrator:
                     store.set(f"round:{round_id}:complete", True)
                 else:
                     reason = "baseline_only" if baseline_only else "max_rounds"
+            except InvalidPlanOutput as exc:
+                reason = "framework_error"
+                store.add_event("research_stopped", {"reason": reason, "detail": "plan_output_invalid",
+                                                     "diagnostic": str(exc)})
             except BudgetExceeded as exc:
                 reason = "cancelled" if (exc.scope == "cancelled" or ledger.cancel_path.exists()
                                          or (self.run_dir / "cancel.requested").exists()) else "budget_exhausted"

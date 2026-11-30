@@ -82,7 +82,7 @@ class TaskDiagnostics:
                 conditions="Actual parent-candidate source and fixed protocol; measurements are observations, not causal proof."))
         if request.ctx.scenario.source_mode == "source":
             import ast
-            from openrse.execution.segments import parent_segment_evidence
+            from openrse.execution.methods.segments import parent_segment_evidence
             from openrse.runtime.research_context import parent_execution_facts
             from openrse.runtime.workspace import EXCLUDED_DIRECTORIES
 

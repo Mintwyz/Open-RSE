@@ -154,18 +154,8 @@ def response_cost(litellm: Any, response: Any, model_name: str) -> float | None:
         return None
 
 
-class FakeReasoner:
-    """Explicit canned responses for tests; never mistaken for a live model."""
-
-    def __init__(self, responses: dict[str, dict], ledger=None):
-        self.responses = responses
-        self.ledger = ledger
-
-    def complete(self, task: str, payload: dict, response_type: type[T]) -> T:
-        if self.ledger:
-            self.ledger.check()
-            self.ledger.record_call(0.0)
-        return response_type.model_validate(self.responses[task])
+class InvalidPlanOutput(ValueError):
+    """A regenerated plan still could not be parsed as JSON."""
 
 
 class JsonReasoner:
@@ -175,7 +165,7 @@ class JsonReasoner:
 
     def complete(self, task: str, payload: dict, response_type: type[T]) -> T:
         if self.config.backend != "litellm":
-            raise ModelConfigurationError("JsonReasoner requires backend: litellm; use FakeReasoner for offline tests.")
+            raise ModelConfigurationError("JsonReasoner requires backend: litellm.")
         kwargs = provider_kwargs(self.config)
         try:
             import litellm
@@ -189,7 +179,7 @@ class JsonReasoner:
             {"role": "user", "content": json.dumps({"task": task, "input": payload,
              "schema": response_type.model_json_schema()}, ensure_ascii=False, default=str)},
         ]
-        for attempt in range(2):
+        for attempt in range(3 if task == "build_plan" else 2):
             def request():
                 self.ledger.check()
                 request_kwargs = kwargs | {"timeout": min(self.config.timeout_seconds, self.ledger.remaining_seconds())}
@@ -203,19 +193,27 @@ class JsonReasoner:
                 end_provider(self.ledger, attempt_id, response_cost(litellm, response, self.config.model_name), response_usage(response))
                 return response
             response = retry_transient_provider(request, self.ledger, role=task)
-            content = redact(response.choices[0].message.content,
-                             tuple(str(kwargs[name]) for name in ("api_key", "api_base") if kwargs.get(name)))
+            secrets = tuple(str(kwargs[name]) for name in ("api_key", "api_base") if kwargs.get(name))
+            content = redact(response.choices[0].message.content, secrets)
             try:
                 return response_type.model_validate_json(content)
             except (ValidationError, ValueError, TypeError) as exc:
-                if attempt == 1:
-                    if task == "build_plan":
-                        from openrse.execution.interfaces import InvalidObservationPlan
-                        raise InvalidObservationPlan("Planning failed before handoff after one correction: "
-                            + json.dumps(schema_feedback(exc))) from None
-                    raise ValueError(f"Invalid JSON response for {task} after one format correction.") from None
-                # Only bounded field/type identifiers are exposed; values and contexts stay private.
-                issue = schema_feedback(exc, tuple(str(kwargs[name]) for name in ("api_key", "api_base") if kwargs.get(name)))
+                issue = schema_feedback(exc, secrets)
+                if attempt:
+                    if task != "build_plan":
+                        raise ValueError(f"Invalid JSON response for {task} after one format correction.") from None
+                    if issue["schema_error_type"] == "json_invalid" and issue["schema_location"] == "result":
+                        if attempt == 2:
+                            raise InvalidPlanOutput(json.dumps(issue)) from None
+                        messages = messages[:2] + [{
+                            "role": "user",
+                            "content": "Regenerate the plan from the original input. Return one complete JSON object "
+                                       "matching the supplied schema, without Markdown or commentary.",
+                        }]
+                        continue
+                    from openrse.execution.interfaces import InvalidObservationPlan
+                    raise InvalidObservationPlan("Planning failed before handoff after one correction: "
+                        + json.dumps(issue)) from None
                 messages.append({"role": "assistant", "content": content if isinstance(content, str) else ""})
                 messages.append({"role": "user", "content": "The response was not valid for the supplied JSON schema. "
                                  + json.dumps(issue) + " Recheck that field and all request-specific schema constraints. "

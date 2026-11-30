@@ -171,7 +171,7 @@ def load_archived_config(path: Path) -> AppConfig:
 
 
 def validate_inputs(config, leaves, *, checkpoint_from_prior=False):
-    from openrse.proposal.knowledge import read_knowledge
+    from openrse.proposal.methods.knowledge import read_knowledge
     scenario = config.scenario
     if "retrieve_knowledge.paper_retrieval" in leaves:
         if config.methods.retrieve_knowledge != "default" and not scenario.knowledge_paths:

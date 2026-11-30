@@ -10,7 +10,9 @@ from typing import Literal
 import numpy as np
 from pydantic import Field
 
-from openrse.contracts import Contract, ResearchFeedback
+from openrse.contracts import Contract, ResearchFeedback, ResultAnalysis
+from openrse.execution.interfaces import AnalysisInput
+from openrse.methods import MethodServices
 from openrse.runtime.budget import BudgetExceeded
 from openrse.runtime.environment import run_local_observer
 from openrse.runtime.workspace import file_digest, source_digest
@@ -109,7 +111,7 @@ def parent_segment_evidence(parent, protocol_id, metric):
 
 def _public_view(services, request, directory, data):
     """Reuse the trusted inference views; grouping code never receives truth."""
-    source = Path(__file__).parents[1] / "tasks/autorse/views.py"
+    source = Path(__file__).parents[2] / "tasks/autorse/views.py"
     driver = directory / "prepare_metadata.py"
     driver.write_text("import runpy,sys\nfrom pathlib import Path\n"
                       "module=runpy.run_path(sys.argv[1])\n"
@@ -326,3 +328,19 @@ def diagnose_segments(services, request):
     write_json(receipt_path, {"identity": identity, "files": {name: file_digest(root / name)
         for name in ("program.json", "group.py", "membership.json")}, "feedback": feedback.model_dump(mode="json")})
     return feedback
+
+
+class SegmentDiagnosticsMethod:
+    """Compare protocol-defined population segments against the parent."""
+    def __init__(self, services: MethodServices):
+        self.services = services
+
+    def __call__(self, request: AnalysisInput) -> ResultAnalysis:
+        if request.ctx.scenario.source_mode == "source":
+            feedback = diagnose_segments(self.services, request)
+            return ResultAnalysis(summary=feedback.summary, feedback=[feedback])
+        diagnose = getattr(self.services.adapter, "segments", None)
+        if diagnose is None or request.artifacts is None:
+            raise ValueError("Task lacks segment evaluation evidence")
+        feedback = diagnose(request)
+        return ResultAnalysis(summary=feedback.summary, feedback=[feedback])

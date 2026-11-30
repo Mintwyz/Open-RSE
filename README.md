@@ -4,6 +4,36 @@ OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，
 
 本仓库交付可运行框架及六类推荐任务。每个任务独立启动，默认执行基线和两轮研究。
 
+## 框架架构
+
+```mermaid
+flowchart TB
+    Input["任务 YAML · CLI · 本地工作台"] --> Control["orchestrator.py<br/>基线、研究轮次、冠军与结果"]
+    subgraph Research["三模块 · 13 步 · 28 个可选研究实例"]
+        direction LR
+        P["proposal/<br/>范围、知识、生成、筛选、计划"] --> E["execution/<br/>仓库、实现、训练、评测、分析"]
+        E --> V["evolution/<br/>证据、经验、更新"]
+    end
+    Control --> P
+    V -->|研究反馈供下一轮使用| P
+    P --> Runtime["runtime/ + prompts/<br/>结构化 LLM、mini-swe、工具、上下文、预算"]
+    E --> Runtime
+    V --> Runtime
+    E --> Tasks["tasks/<br/>TIGER · HSTU · WuKong · RankMixer · IntSR · OneTrans<br/>数据、训练、预测、固定评分"]
+    Tasks --> Env["本机 Python / GPU<br/>可选 Docker"]
+    Control --> Results["workflow.py + store.py<br/>检查点、运行记录、结果与恢复"]
+```
+
+三个模块均采用 `flow.py`、`steps.py`、`interfaces.py`、`methods/`：分别负责步骤编排、实例选择与公共校验、输入输出契约、方法实现。方法按步骤归档，`methods/__init__.py` 注册与导出；六任务适配器负责各自的执行协议。
+
+| 模块 | 方法代码位置 | 计入 28 项的实例数 |
+| --- | --- | --- |
+| 提议 | [proposal/methods/](src/openrse/proposal/methods/)：范围、知识、生成、筛选、计划 | 13 |
+| 执行 | [execution/methods/](src/openrse/execution/methods/)：意图、机制、固定评测、效果、假设、分群 | 6 |
+| 自进化 | [evolution/methods/](src/openrse/evolution/methods/)：反馈、经验、更新 | 9 |
+
+基础仓库分析、实现、训练、额外解码计划及 default 别名/组合继续保留，不重复计入 28 项。方法选择与 harness 选择分别配置，研究方法可复用结构化 LLM 或 mini-swe 的执行能力。
+
 ## 安装
 
 需要 Python 3.10+、Git、Bash 和任务所需的 GPU 环境。Windows 建议使用短路径，例如 `D:\OpenRSE`。
@@ -81,7 +111,7 @@ openrse run onetrans --executor docker
 
 ## 配置与工作台
 
-在任务 YAML 中设置 `scenario.goal`、研究方法 `methods`、执行方式 `harnesses`、训练参数与调用预算。默认总调用上限为 2000，每轮 1000；费用未知的第三方请求会单独记账。六份 YAML 合计选择全部 28 个实例，选择覆盖不等于各实例取得算法收益。
+在任务 YAML 中设置 `scenario.goal`、研究方法 `methods`、执行方式 `harnesses`、训练参数与调用预算。框架默认总调用上限为 2000，每轮 1000；TIGER 模板总上限为 1000，实际额度以所选 YAML 为准。费用未知的第三方请求会单独记账。六份 YAML 合计选择全部 28 个实例，选择覆盖不等于各实例取得算法收益。
 
 ```sh
 openrse run --plan
