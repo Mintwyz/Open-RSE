@@ -436,7 +436,7 @@ class Workbench:
 def make_server(root, port=8517):
     workbench = Workbench(root)
     root = workbench.root
-    page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
+    page_path = Path(__file__).with_name("index.html")
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, value, status=200, html=False):
@@ -455,7 +455,7 @@ def make_server(root, port=8517):
             q = {k: v[-1] for k, v in parse_qs(url.query).items()}
             try:
                 if url.path == "/":
-                    self.reply(page, html=True)
+                    self.reply(page_path.read_text(encoding="utf-8"), html=True)
                 elif url.path == "/health":
                     self.reply({"ok": True})
                 elif url.path == "/api/runs":

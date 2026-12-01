@@ -28,9 +28,10 @@ Issues = "https://github.com/Mintwyz/OpenRSE/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["openrse.ui.web*"]
 
 [tool.setuptools.package-data]
-openrse = ["prompts/**/*.md", "ui/*.html"]
+openrse = ["prompts/**/*.md", "ui/*.html", "ui/THIRD_PARTY_NOTICES.txt"]
 
 [tool.setuptools.data-files]
 "share/openrse/configs/tasks" = ["configs/tasks/*.yaml"]

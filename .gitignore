@@ -16,3 +16,6 @@ credentials.json
 .codex/
 .agents/
 .aws/
+node_modules/
+*.tsbuildinfo
+.vite/

@@ -120,7 +120,9 @@ openrse methods --config configs/tasks/hstu_beauty.yaml
 openrse ui --port 8517
 ```
 
-`--plan` 仅预览，不调用 API 或训练。工作台地址为 `http://127.0.0.1:8517`，支持选择任务、方法与参数，启动并查看实验。
+`--plan` 仅预览，不调用 API 或训练。工作台地址为 `http://127.0.0.1:8517`，支持选择任务、实例、harness 与预算，启动并查看实验。新版界面展示三模块流程、步骤详情、指标轨迹、产物及实验对比，并支持中英切换和明暗主题。
+
+工作台随包交付预构建页面，使用 `openrse ui` 不需要 Node.js。若要修改前端，源码位于 `src/openrse/ui/web/`；安装 Node.js 24 后，在仓库根目录执行 `npm ci --prefix src/openrse/ui/web` 和 `npm run build --prefix src/openrse/ui/web`，生成 `src/openrse/ui/index.html`。Python 安装包不包含 Node 依赖或构建缓存。
 
 ## 结果与恢复
 
