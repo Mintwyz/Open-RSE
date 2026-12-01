@@ -39,7 +39,7 @@ flowchart TB
 需要 Python 3.10+、Git、Bash 和任务所需的 GPU 环境。Windows 建议使用短路径，例如 `D:\OpenRSE`。
 
 ```sh
-git clone https://github.com/Mintwyz/OpenRSE.git
+git clone https://github.com/openrse/OpenRSE.git
 cd OpenRSE
 python -m venv .venv
 ```

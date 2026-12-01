@@ -23,8 +23,8 @@ tasks = [
 openrse = "openrse.cli:main"
 
 [project.urls]
-Repository = "https://github.com/Mintwyz/OpenRSE"
-Issues = "https://github.com/Mintwyz/OpenRSE/issues"
+Repository = "https://github.com/openrse/OpenRSE"
+Issues = "https://github.com/openrse/OpenRSE/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
