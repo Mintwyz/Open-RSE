@@ -14,7 +14,18 @@
 | VirtualMLE | Evolution / distill_experience | virtualmle_reflection | 每轮反思，在会话最后一轮形成带来源、证据和限制的认知摘要。 |
 | VirtualMLE | Evolution / apply_update | virtualmle_memory | 保存短期轨迹，导出可供其他任务检索的长期摘要。 |
 
-同名 `virtualmle_memory` 在两个不同步骤中分别注册。方法实现与共享状态协议位于 `src/openrse/reproductions/`，由 `methods.build_registry()` 注册。该目录用于集中维护跨 Proposal / Evolution 的论文状态与配置校验。
+同名 `virtualmle_memory` 在两个不同步骤中分别注册。方法按框架的步骤目录归档：
+
+| 实现文件（相对 `src/openrse/`） | 方法类 |
+| --- | --- |
+| proposal/methods/generation.py | RoutedGenerator |
+| proposal/methods/selection.py | GroupSelector |
+| proposal/methods/knowledge.py | HierarchicalMemory |
+| evolution/methods/evidence.py | GroupEvidence |
+| evolution/methods/distillation.py | ReflectionDistiller |
+| evolution/methods/updates.py | BanditFeedback、MemoryUpdater |
+
+两模块各自的 `methods/__init__.py` 注册上述实例，`methods.build_registry()` 统一汇总。跨模块的状态键、状态读取与记忆数据契约放在 `research_state/`，论文方法组合与共享执行限制由 `config.py` 校验。Execution 继续使用原有方法，无额外论文方法注册入口。
 
 ## 使用
 

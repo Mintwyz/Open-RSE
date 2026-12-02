@@ -1,10 +1,13 @@
 """Evolution updates method implementations."""
 import json
+import math
 from openrse.workflow import write_json
-from openrse.contracts import CapabilityUpdate, MemoryDraft, MemoryRecord, UpdateReceipt
+from openrse.contracts import CapabilityUpdate, ExperimentResult, MemoryDraft, MemoryRecord, UpdateReceipt
 from openrse.evolution.interfaces import UpdateInput
 from openrse.methods import MethodServices
-from openrse.evolution.methods.evidence import result_reference
+from openrse.evolution.methods.evidence import result_reference, source_record
+from openrse.research_state.recharness import STATE, initial_state, utility, valid
+from openrse.research_state.virtualmle import TRAJECTORY, CognitionSummary, TrialReflection
 
 
 class ContextMemoryUpdater:
@@ -223,3 +226,143 @@ def combine_updates(request: UpdateInput, outputs: list[UpdateReceipt]) -> Updat
         memory_ids=memory_ids,
         updates=updates,
     )
+
+
+def update_state(state, group, ctx, settings):
+    """Pure transition; the caller publishes it with the framework's staged update."""
+    import copy
+    state = copy.deepcopy(state)
+    if group["round_id"] in state["processed_groups"]:
+        return state
+    trials = [(row["plan"]["proposal"]["metadata"], ExperimentResult.model_validate(row["result"]))
+              for row in group["trials"]]
+    good = [utility(result, ctx.scenario) for _, result in trials if valid(result, ctx)]
+    mean = sum(good) / len(good) if good else 0.
+    std = math.sqrt(sum((value - mean)**2 for value in good) / len(good)) if good else 0.
+    parent = utility(ctx.champion, ctx.scenario)
+    feedback = []
+    for meta, result in trials:
+        ok = valid(result, ctx)
+        advantage = (utility(result, ctx.scenario) - mean) / (std + 1e-8) if ok else None
+        reward = int(ok and advantage > 0 and utility(result, ctx.scenario) >= parent)
+        deferred = meta["jump"] and ok
+        if not deferred:
+            posterior = state["posteriors"].setdefault(meta["arm_id"], [1., 1.])
+            posterior[0 if reward else 1] += 1
+        feedback.append({"experiment_id": result.experiment_id, "arm_id": meta["arm_id"],
+                         "valid": ok, "advantage": advantage, "reward": reward,
+                         "credit": "deferred" if deferred else "immediate"})
+    pending = state["pending"]
+    promotion = None
+    if pending:
+        best = ExperimentResult.model_validate(pending["best"])
+        for _, result in trials:
+            if valid(result, ctx) and utility(result, ctx.scenario) > utility(best, ctx.scenario):
+                best = result
+        pending["best"] = best.model_dump(mode="json")
+        pending["remaining"] -= 1
+        if pending["remaining"] == 0:
+            accepted = utility(best, ctx.scenario) - pending["base_utility"] > settings.jump_margin
+            posterior = state["posteriors"].setdefault(pending["arm_id"], [1., 1.])
+            posterior[0 if accepted else 1] += 1
+            state["jump_decisions"].append({**pending, "accepted": accepted, "round_id": ctx.round_id})
+            state["pending"] = None
+            if accepted:
+                promotion = best
+    elif not group["retuning"]:
+        local = [result for meta, result in trials if not meta["jump"] and valid(result, ctx)]
+        if local:
+            promotion = max(local, key=lambda result: utility(result, ctx.scenario))
+        jumps = [(meta, result) for meta, result in trials if meta["jump"] and valid(result, ctx)]
+        if jumps:
+            meta, best = max(jumps, key=lambda item: utility(item[1], ctx.scenario))
+            state["pending"] = {"arm_id": meta["arm_id"], "best": best.model_dump(mode="json"),
+                "base_utility": max(state["score_history"][-1],
+                    utility(promotion, ctx.scenario) if promotion else parent),
+                "remaining": settings.retune_rounds, "started": ctx.round_id}
+    state["score_history"].append(max(state["score_history"][-1],
+        utility(promotion, ctx.scenario) if promotion else state["score_history"][-1]))
+    state["promotion"] = promotion.model_dump(mode="json") if promotion else None
+    state["processed_groups"].append(group["round_id"])
+    state["last_feedback"] = feedback
+    return state
+
+
+class BanditFeedback:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        store, ctx = self.services.store, request.ctx
+        key = f"recharness:receipt:{ctx.round_id}"
+        if store.get(key):
+            return UpdateReceipt.model_validate(store.get(key))
+        group = store.get(f"recharness:group:{ctx.round_id}")
+        if not group or group["selected"] != request.result.experiment_id:
+            raise ValueError("Bandit feedback requires its complete, attributed measured group")
+        state = update_state(store.get(STATE) or initial_state(ctx), group, ctx,
+                             self.services.config.recharness)
+        if state.get("promotion"):
+            store.update_champion(state["promotion"], ctx.scenario.direction,
+                                  ctx.scenario.metric, ctx.scenario.protocol_id)
+        state["skill"] = [*state["skill"], {"round": ctx.round_id,
+            "lessons": request.experience.model_dump(mode="json"), "trials": state["last_feedback"],
+            "digests": [{"arm": row["plan"]["proposal"]["metadata"]["arm_id"],
+                "hypothesis": row["plan"]["proposal"]["hypothesis"],
+                "status": row["result"]["status"], "validation_metrics": row["result"]["metrics"],
+                "error": row["result"].get("error")} for row in group["trials"]]}][-8:]
+        receipt = ContextMemoryUpdater(self.services)(request)
+        path = ctx.run_dir / "policies" / request.result.experiment_id / "recharness.json"
+        write_json(path, state)
+        store.set(STATE, state)
+        receipt.updates.append(CapabilityUpdate(target="recharness", version=ctx.round_id, artifacts={"state": path}))
+        store.set(key, receipt.model_dump(mode="json"))
+        return receipt
+
+
+class MemoryUpdater:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        store, ctx, result = self.services.store, request.ctx, request.result
+        key = f"virtualmle:receipt:{result.experiment_id}"
+        if store.get(key):
+            return UpdateReceipt.model_validate(store.get(key))
+        trials = [i for i in request.experience.insights if i.kind == "virtualmle_trial"]
+        summaries = [i for i in request.experience.insights if i.kind == "virtualmle_cognition"]
+        if any(i.kind not in {"virtualmle_trial", "virtualmle_cognition"} for i in request.experience.insights):
+            raise ValueError("Unsupported insight in VirtualMLE memory update")
+        if len(trials) != 1 or len(summaries) > 1:
+            raise ValueError("VirtualMLE update requires one trial reflection and at most one summary")
+        record = trials[0].content
+        original = source_record(store, ctx, result)
+        if {key: record.get(key) for key in original} != original:
+            raise ValueError("Reflection altered the measured trial record")
+        TrialReflection.model_validate(record["reflection"])
+        rows = store.get(TRAJECTORY, {})
+        if result.experiment_id in rows and rows[result.experiment_id] != record:
+            raise ValueError("VirtualMLE trial memory changed on replay")
+        rows[result.experiment_id] = record
+        directory = ctx.run_dir / "policies" / result.experiment_id / "virtualmle"
+        short_path = directory / "short_memory.json"
+        write_json(short_path, list(rows.values()))
+        files = {"short_memory": short_path}
+        if summaries:
+            summary = CognitionSummary.model_validate(summaries[0].content)
+            config = self.services.config.virtualmle
+            allowed = {reference for row in rows.values() for reference in row["evidence"]}
+            if (summary.source_task, summary.source_protocol, summary.backbone) != (
+                    ctx.scenario.task_id, ctx.scenario.protocol_id, config.backbone):
+                raise ValueError("Long memory must preserve its source task, protocol and backbone")
+            if any(not set(rule.evidence).issubset(allowed) or
+                   not set(rule.conditions).issubset(config.context_tags) for rule in summary.rules):
+                raise ValueError("Long memory has unsupported evidence or applicability")
+            path = directory / "cognition.json"
+            write_json(path, summary)
+            files["long_memory"] = path
+        store.set(TRAJECTORY, rows)
+        receipt = UpdateReceipt(after_version=ctx.memory_version, updates=[CapabilityUpdate(
+            target="virtualmle_memory", version=result.experiment_id, artifacts=files)])
+        store.set(key, receipt.model_dump(mode="json"))
+        return receipt

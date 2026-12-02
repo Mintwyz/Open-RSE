@@ -43,7 +43,7 @@ def scoped_plan(services, request, domain):
 
 def requested_plan(services, request):
     from functools import partial
-    from openrse.reproductions import paper_execution_controls
+    from openrse.config import paper_execution_controls
     from openrse.execution.interfaces import observation_capabilities
     from openrse.evolution.policy import active_rules, matches
     rule_observations = {"rule-" + hashlib.sha256(rule["id"].encode("utf-8")).hexdigest()[:16]: rule["check"]

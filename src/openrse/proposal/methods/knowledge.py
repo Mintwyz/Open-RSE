@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Protocol
 import hashlib
 import json
 from openrse.contracts import KnowledgeBundle, KnowledgeSource, ResearchFeedback, ReasoningHandoff
 from openrse.methods import MethodServices
 from openrse.proposal.interfaces import KnowledgeInput, TaskDiagnosis, complete, diagnosis_response
+from openrse.research_state.virtualmle import TRAJECTORY, CognitionSummary
 
 
 def read_knowledge(path):
@@ -235,3 +237,48 @@ def diagnosis_handoff(evidence):
             "needed for a testable hypothesis. Reuse measured group scores. Use input.json "
             "selectively for additional evidence and report unresolved facts in missing_evidence. ",
     )
+
+
+class HierarchicalMemory:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        ctx, config = request.ctx, self.services.config.virtualmle
+        bundle = TaskDiagnostics(self.services)(request)
+        rows = [row for row in self.services.store.get(TRAJECTORY, {}).values()
+                if row["task_id"] == ctx.scenario.task_id and row["protocol_id"] == ctx.scenario.protocol_id][-config.short_window:]
+        raw = json.dumps(rows, sort_keys=True, ensure_ascii=False)
+        bundle.sources.append(KnowledgeSource(source="virtualmle:short_memory",
+            sha256=hashlib.sha256(raw.encode()).hexdigest(), excerpt=raw,
+            conditions="Current session trajectory; validation metrics retain their original protocol."))
+        # Generic source excerpts are capped to the first eight and shortened.
+        # Keep the semantic memory in structured diagnostics as well, ahead of
+        # source-derived observations, so the generator actually receives it.
+        memory = [ResearchFeedback(kind="virtualmle_short_memory",
+            summary="Recent measured trials and their reflections in this task and protocol.",
+            evidence=["virtualmle:short_memory"], values={"trials": rows})]
+        for path in config.long_memory_paths:
+            data = Path(path).read_bytes()
+            summary = CognitionSummary.model_validate_json(data)
+            if summary.format_version != 1:
+                raise ValueError("Unsupported VirtualMLE cognition format")
+            if summary.backbone != config.backbone:
+                continue
+            for index, rule in enumerate(summary.rules):
+                if not set(rule.conditions).issubset(config.context_tags):
+                    continue
+                bundle.sources.append(KnowledgeSource(source=f"{path}#rule-{index}",
+                    sha256=hashlib.sha256(data).hexdigest(),
+                    excerpt=json.dumps({"source_task": summary.source_task,
+                        "source_protocol": summary.source_protocol, "rule": rule.model_dump(),
+                        "status": "transferred_hypothesis_requiring_target_validation"}, ensure_ascii=False),
+                    conditions=", ".join(rule.conditions)))
+                memory.append(ResearchFeedback(kind="virtualmle_long_memory",
+                    summary="Applicable transferred heuristic requiring target validation.",
+                    evidence=[f"{path}#rule-{index}"], values={
+                        "source_task": summary.source_task, "source_protocol": summary.source_protocol,
+                        "rule": rule.model_dump(), "source_sha256": hashlib.sha256(data).hexdigest(),
+                        "status": "transferred_hypothesis_requiring_target_validation"}))
+        bundle.diagnostics = [*memory, *bundle.diagnostics]
+        return bundle

@@ -343,7 +343,7 @@ class ResearchOrchestrator:
     def _context(self, store, round_id):
         champion = store.get("champion")
         if self.config.recharness and champion and int(round_id) > 0:
-            from openrse.reproductions.recharness import research_parent
+            from openrse.research_state.recharness import research_parent
             champion = research_parent(store, ExperimentResult.model_validate(champion)).model_dump(mode="json")
         memories = [MemoryRecord.model_validate(m) for m in store.memories()
                     if m.get("status") != "retracted" and m.get("task_id") == self.config.scenario.task_id]

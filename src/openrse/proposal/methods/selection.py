@@ -8,7 +8,10 @@ from openrse.methods import method_prompt
 from openrse.proposal.interfaces import PlanInput, SelectInput
 from openrse.proposal.interfaces import complete, selection_response
 from openrse.proposal.methods.common import ActionMethod, active_rule_content
+from openrse.proposal.methods.generation import arm_scope
 from openrse.proposal.methods.planning import planning_requirements
+from openrse.research_state.recharness import utility, valid
+from openrse.workflow import write_json
 
 
 class ModelEstimateSelector:
@@ -209,3 +212,69 @@ class ProbeSelectionError(ValueError):
     def __init__(self, message, evidence):
         super().__init__(message)
         self.evidence = evidence
+
+
+class GroupSelector:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        from openrse.methods import build_registry
+        from openrse.proposal.interfaces import PlanInput
+        from openrse.proposal.steps import BuildPlanStep
+        from openrse.runtime.budget import BudgetExceeded
+        from openrse.execution.interfaces import FrameworkFailure
+        ctx, store, config = request.ctx, self.services.store, self.services.config
+        if not ctx.champion or self.services.run_experiment is None:
+            raise ValueError("RecHarness needs a measured parent and the shared execution service")
+        decision = store.get(f"recharness:route:{ctx.round_id}")
+        if not decision or [p.metadata.get("arm_id") for p in request.proposals.proposals] != decision["arms"]:
+            raise ValueError("Candidate arms differ from the frozen pre-generation route")
+        arms = {arm.arm_id: arm for arm in config.recharness.arms}
+        planner = BuildPlanStep(self.services, build_registry())
+        results, plans = [], []
+        for proposal in request.proposals.proposals:
+            arm = arms[proposal.metadata["arm_id"]]
+            if proposal.metadata != {"paper": "recharness", "arm_id": arm.arm_id,
+                                     "group_id": ctx.round_id, "jump": arm.jump}:
+                raise ValueError("Candidate routing provenance differs from its configured arm")
+            experiment = proposal.proposal_id
+            scope = arm_scope(ctx, arm)
+            details = planner.run(PlanInput(ctx, proposal, scope, request.knowledge),
+                                  scope_id=f"{experiment}:plan")
+            # Freeze resource limits across the group; runtime parameters remain
+            # the intervention. Missing limits inherit the common scenario.
+            limits = {key: value for key, value in config.scenario.execution.model_dump().items()
+                      if key not in {"parameters", "entrypoint"} and value is not None}
+            for key, value in limits.items():
+                proposed = getattr(details.execution, key)
+                if proposed is not None and proposed != value:
+                    raise ValueError(f"Grouped trial changed the shared {key} budget")
+            details = details.model_copy(update={"execution": details.execution.model_copy(update=limits)})
+            plan = ExperimentPlan(experiment_id=experiment, round_id=ctx.round_id,
+                parent_id=ctx.champion.experiment_id, protocol_id=ctx.scenario.protocol_id,
+                proposal=proposal, details=details, constraints=scope.constraints)
+            result = self.services.run_experiment(plan, ctx)
+            if (result.experiment_id, result.round_id, result.kind, result.protocol_id) != (
+                    plan.experiment_id, plan.round_id, plan.kind, plan.protocol_id):
+                raise ValueError("Grouped execution returned a result for a different experiment")
+            if result.disposition in {"budget_exhausted", "cancelled"}:
+                raise BudgetExceeded(result.error or result.disposition,
+                                     scope="cancelled" if result.disposition == "cancelled" else "task")
+            if result.disposition == "framework_error":
+                raise FrameworkFailure({"message": result.error or "Grouped trial framework failure"})
+            plans.append(plan)
+            results.append(result)
+        measured = [i for i, result in enumerate(results) if valid(result, ctx)]
+        best = max(measured, key=lambda i: utility(results[i], ctx.scenario)) if measured else 0
+        group = {"round_id": ctx.round_id, "parent": ctx.champion.model_dump(mode="json"),
+                 "trials": [{"plan": plan.model_dump(mode="json"), "result": result.model_dump(mode="json")}
+                            for plan, result in zip(plans, results)],
+                 "selected": results[best].experiment_id, "retuning": decision["retuning"]}
+        store.put_once(f"recharness:group:{ctx.round_id}", group)
+        if store.get(f"recharness:group:{ctx.round_id}") != group:
+            raise ValueError("RecHarness measured group changed on replay")
+        write_json(ctx.run_dir / "rounds" / ctx.round_id / "recharness-group.json", group)
+        return Selection(proposal_id=plans[best].proposal.proposal_id,
+            measured_experiment_id=results[best].experiment_id,
+            rationale=f"Best of {len(measured)} valid equal-budget formal trials; failed groups retain failure evidence.")

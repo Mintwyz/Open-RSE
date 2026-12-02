@@ -6,12 +6,14 @@ from openrse.evolution.methods.evidence import (
     ResultFeedbackEvidence,
     ProcessFeedbackEvidence,
     DefaultEvidenceComposition,
+    GroupEvidence,
     combine_evidence,
 )
 from openrse.evolution.methods.distillation import (
     FactsOnlyDistiller,
     ReflectiveSummaryDistiller,
     ReusableMethodsDistiller,
+    ReflectionDistiller,
     combine_experience,
 )
 from openrse.evolution.methods.updates import (
@@ -19,6 +21,8 @@ from openrse.evolution.methods.updates import (
     SelectionStatisticsUpdater,
     ResearchToolsUpdater,
     ResearchModelUpdater,
+    BanditFeedback,
+    MemoryUpdater,
     observation,
     publish,
     combine_updates,
@@ -83,3 +87,12 @@ def register_methods(registry: MethodRegistry) -> None:
         "apply_update", "default", "context_memory", version="2",
         description="Use the context_memory instance.",
     )
+
+    registry.register("apply_update", "recharness_feedback", BanditFeedback,
+                      description="Idempotent Beta updates, experiment skill and provisional jump retuning.")
+    registry.register("select_evidence", "recharness_group_feedback", GroupEvidence,
+                      description="Outcome and process evidence for every trial in the shared-parent group.")
+    registry.register("distill_experience", "virtualmle_reflection", ReflectionDistiller,
+                      description="Evidence-grounded trial reflection and end-of-session cognition summary.")
+    registry.register("apply_update", "virtualmle_memory", MemoryUpdater,
+                      description="Persist short memory and export versioned, transferable long memory.")

@@ -32,7 +32,7 @@ flowchart TB
 | 执行 | [execution/methods/](src/openrse/execution/methods/)：意图、机制、固定评测、效果、假设、分群 | 6 |
 | 自进化 | [evolution/methods/](src/openrse/evolution/methods/)：反馈、经验、更新 | 12 |
 
-新增论文方法的共享实现位于 `reproductions/`，与三个模块的方法一起注册。
+新增论文方法按步骤放在 `proposal/methods/` 与 `evolution/methods/`，由各模块的 `methods/__init__.py` 注册；跨模块共享的状态与数据契约位于 `research_state/`。
 
 基础仓库分析、实现、训练、额外解码计划及 default 别名/组合继续保留，不重复计入 35 项。方法选择与 harness 选择分别配置，研究方法可复用结构化 LLM 或 mini-swe 的执行能力。
 

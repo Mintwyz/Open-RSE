@@ -145,3 +145,30 @@ def combine_evidence(request: EvidenceInput, outputs: list[EvidenceBundle]) -> E
         result_feedback=[feedback for output in outputs for feedback in output.result_feedback],
         process=[feedback for output in outputs for feedback in output.process],
     )
+
+
+class GroupEvidence:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        bundle = DefaultEvidenceComposition(self.services)(request)
+        group = self.services.store.get(f"recharness:group:{request.ctx.round_id}")
+        if not group:
+            raise ValueError("RecHarness reflection requires the complete measured group")
+        bundle.result_feedback.append(ResearchFeedback(kind="result", summary="Shared-parent trial group",
+            evidence=["result:" + row["result"]["experiment_id"] for row in group["trials"]], values=group))
+        return bundle
+
+
+def source_record(store, ctx, result):
+    plan = store.get(f"execution_plan:{result.experiment_id}")
+    if not plan or plan["protocol_id"] != result.protocol_id or plan["round_id"] != ctx.round_id:
+        raise ValueError("VirtualMLE memory requires an attributed frozen plan")
+    return {"experiment_id": result.experiment_id, "task_id": ctx.scenario.task_id,
+        "protocol_id": result.protocol_id, "hypothesis": plan["proposal"]["hypothesis"],
+        "change_object": plan["proposal"]["change_object"],
+        "action": plan["proposal"]["action"], "execution": plan["details"]["execution"],
+        "status": result.status, "checks_passed": result.checks_passed,
+        "validation_metrics": dict(result.metrics), "error": result.error,
+        "evidence": [f"execution_plan:{result.experiment_id}", f"result:{result.experiment_id}"]}

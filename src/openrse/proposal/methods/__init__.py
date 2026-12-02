@@ -15,11 +15,13 @@ from openrse.proposal.methods.generation import (
     ExplicitSearchGenerator,
     action_batch,
     LearnedGenerationGenerator,
+    RoutedGenerator,
 )
 from openrse.proposal.methods.selection import (
     ModelEstimateSelector,
     ProbeScreeningSelector,
     ProbeSelectionError,
+    GroupSelector,
 )
 from openrse.proposal.methods.planning import (
     FeaturePlanBuilder,
@@ -35,7 +37,9 @@ from openrse.proposal.methods.planning import (
     DecodingPlanBuilder,
     planning_requirements,
 )
-from openrse.proposal.methods.knowledge import PaperRetrieval, TaskDiagnostics, HistoricalExperience, combine_knowledge
+from openrse.proposal.methods.knowledge import (
+    PaperRetrieval, TaskDiagnostics, HistoricalExperience, HierarchicalMemory, combine_knowledge,
+)
 
 
 def register_methods(registry: MethodRegistry) -> None:
@@ -79,3 +83,10 @@ def register_methods(registry: MethodRegistry) -> None:
     registry.register("build_plan", "training_plan", TrainingPlanBuilder, version="1",
                       description="Plan training objectives, sampling, parameters, execution limits and required observations.")
     registry.register_alias("build_plan", "default", "training_plan", version="2")
+
+    registry.register("generate_proposals", "recharness_routed", RoutedGenerator,
+                      description="Thompson routing before arm-conditioned hypothesis generation.")
+    registry.register("select_proposal", "recharness_group", GroupSelector,
+                      description="Serial equal-budget formal trials from a shared parent; reuse the measured winner.")
+    registry.register("retrieve_knowledge", "virtualmle_memory", HierarchicalMemory,
+                      description="Session trajectory plus condition-matched transferable cognition.")

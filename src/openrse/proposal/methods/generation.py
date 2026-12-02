@@ -1,14 +1,16 @@
 """Proposal generation method implementations."""
 from __future__ import annotations
+from dataclasses import replace
 import hashlib
 import json
 import random
-from openrse.contracts import ProposalSpec, ProposalBatch
+from openrse.contracts import ProposalSpec, ProposalBatch, ScopeSpec
 from openrse.methods import MethodServices
 from openrse.proposal.interfaces import GenerateInput
 from openrse.proposal.interfaces import complete, proposal_key, proposal_response
 from openrse.proposal.methods.common import ActionMethod, active_rule_content
 from openrse.proposal.methods.planning import planning_requirements
+from openrse.research_state.recharness import STATE, initial_state
 
 
 class EvidenceReasoningGenerator:
@@ -171,3 +173,58 @@ class LearnedGenerationGenerator(ActionMethod):
         actions = sorted(self.apply_rules(request, self.actions(request)),
                          key=lambda action: -predict(weights, action, request.ctx.champion.metrics[request.ctx.scenario.metric]))
         return action_batch(actions, request)
+
+
+def available_arms(config, state, round_number):
+    history, settings = state["score_history"], config.recharness
+    window = settings.stagnation_window
+    stagnant = (len(history) > window and
+                (history[-1] - history[-1-window]) / window <= settings.stagnation_threshold)
+    room = config.budget.max_rounds - round_number >= settings.retune_rounds
+    jump_open = stagnant and room and not state["pending"]
+    return [arm for arm in settings.arms if not arm.jump or jump_open], jump_open
+
+
+def route(config, state, round_id):
+    arms, jump_open = available_arms(config, state, int(round_id))
+    rng = random.Random(f"{config.scenario.seed}:recharness:{round_id}")
+    samples = {arm.arm_id: rng.betavariate(*state["posteriors"].get(arm.arm_id, [1., 1.]))
+               for arm in arms}
+    chosen = sorted(arms, key=lambda arm: (-samples[arm.arm_id], arm.arm_id))[:config.proposal_count]
+    return {"arms": [arm.arm_id for arm in chosen], "samples": samples,
+            "jump_open": jump_open, "retuning": bool(state["pending"])}
+
+
+def arm_scope(ctx, arm):
+    return ScopeSpec(task_id=ctx.scenario.task_id, constraints=[*ctx.scenario.constraints,
+        f"The bandit selected arm {arm.arm_id}: {arm.instruction} "
+        "Generate and implement only this direction. Do not substitute another arm. "
+        "Use one testable hypothesis and preserve the fixed data and validation protocol."])
+
+
+class RoutedGenerator:
+    def __init__(self, services):
+        self.services = services
+
+    def __call__(self, request):
+        ctx, store = request.ctx, self.services.store
+        state = store.get(STATE) or initial_state(ctx)
+        decision = route(self.services.config, state, ctx.round_id)
+        decision.update(parent=ctx.champion.experiment_id, parent_code=ctx.champion.code_version)
+        key = f"recharness:route:{ctx.round_id}"
+        store.put_once(key, decision)
+        if store.get(key) != decision:
+            raise ValueError("RecHarness route changed within a frozen round")
+        arms = {arm.arm_id: arm for arm in self.services.config.recharness.arms}
+        proposals = []
+        generator = EvidenceReasoningGenerator(self.services)
+        for arm_id in decision["arms"]:
+            scope = arm_scope(ctx, arms[arm_id])
+            scope.constraints.extend(request.scope.constraints)
+            scope.constraints.append("Experiment Skill (tentative lessons): " + str(state["skill"][-8:]))
+            proposal = generator(replace(request, count=1, scope=scope)).proposals[0]
+            proposals.append(proposal.model_copy(update={
+                "proposal_id": f"rh-{ctx.round_id}-{arm_id}",
+                "metadata": {"paper": "recharness", "arm_id": arm_id,
+                             "group_id": ctx.round_id, "jump": arms[arm_id].jump}}))
+        return ProposalBatch(proposals=proposals)
