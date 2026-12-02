@@ -11,6 +11,7 @@ from openrse.evolution.methods.evidence import (
 from openrse.evolution.methods.distillation import (
     FactsOnlyDistiller,
     ReflectiveSummaryDistiller,
+    MechanismFeedbackDistiller,
     ReusableMethodsDistiller,
     combine_experience,
 )
@@ -58,6 +59,10 @@ def register_methods(registry: MethodRegistry) -> None:
     registry.register(
         "distill_experience", "reusable_methods", ReusableMethodsDistiller, version="2",
         description="Typed extension for reusable methods with evidence and applicability validation.",
+    )
+    registry.register(
+        "distill_experience", "mechanism_feedback", MechanismFeedbackDistiller,
+        description="Link the tested mechanism and reference design to observed evidence and a follow-up question.",
     )
     registry.register_alias(
         "distill_experience", "default", "reflective_summary", version="2",

@@ -311,7 +311,7 @@ def completion_groups(config, request, *, purpose="implementation", kind=None):
     remaining_feedback = []
     for step, defaults, names in (
             ("analyze_result", ["hypothesis_analysis"], {"hypothesis_analysis"}),
-            ("distill_experience", ["reflective_summary"], {"reflective_summary", "reusable_methods"}),
+            ("distill_experience", ["reflective_summary"], {"reflective_summary", "mechanism_feedback", "reusable_methods"}),
         ):
         selected = getattr(config.methods, step)
         selected = [selected] if isinstance(selected, str) else selected

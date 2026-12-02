@@ -1,0 +1,50 @@
+# Prepare or reuse this task in the repository root before starting the research run.
+prepare_root: ../..
+proposal_count: 1
+run_root: ../../runs
+scenario:
+  task_id: hstu-beauty
+  adapter: hstu
+  goal: Improve full-catalog Beauty NDCG@10 with the HSTU model under the same validation protocol.
+  source_mode: source
+  repository: ../../tasks/hstu/source
+  task_manifest: ../../tasks/hstu/task.json
+  metric: ndcg_at_10
+  direction: max
+  protocol_id: autorse-public-v2-hstu-full
+  command_timeout: 43200
+methods:
+  retrieve_knowledge: [task_diagnostics, historical_experience]
+  generate_proposals: evidence_reasoning
+  build_plan: model_plan
+  implement_and_check: intent_verification
+  run_training: mechanism_verification
+  analyze_result: [effect_analysis, hypothesis_analysis]
+  distill_experience: mechanism_feedback
+harnesses:
+  retrieve_knowledge.task_diagnostics: mini_swe
+  generate_proposals.evidence_reasoning: direct_llm
+  select_proposal.model_estimate: direct_llm
+  build_plan.model_plan: direct_llm
+  analyze_repository.default: mini_swe
+  implement_and_check.intent_verification: mini_swe
+  run_training.mechanism_verification: mini_swe
+  analyze_result.hypothesis_analysis: direct_llm
+  distill_experience.mechanism_feedback: direct_llm
+acceptance:
+  assigned:
+    - evidence_reasoning
+    - model_plan
+    - intent_verification
+    - mechanism_verification
+    - hypothesis_analysis
+    - mechanism_feedback
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash-1017
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 2
+  wall_time_seconds: 172800
