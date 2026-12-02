@@ -64,6 +64,8 @@ class BuildPlanStep(WorkflowStep[PlanInput, PlanDetails]):
         ):
             raise ValueError("The selected task protocol cannot run a parent ranking control.")
         if request.ctx.scenario.source_mode == "source":
+            from openrse.reproductions import validate_paper_execution
+            validate_paper_execution(self.services.config, request.kind, result.execution)
             resolver = getattr(self.services.adapter, "resolve_execution_spec", None)
             if callable(resolver):
                 resolver(request.ctx.scenario, request.kind, result.execution)

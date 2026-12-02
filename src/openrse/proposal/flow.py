@@ -67,6 +67,21 @@ class ProposalModule:
         ))
         selection = self.select_proposal.run(SelectInput(ctx, proposals, knowledge))
         proposal = next(candidate for candidate in proposals.proposals if candidate.proposal_id == selection.proposal_id)
+        if selection.measured_experiment_id:
+            if not self.services.config.recharness or self.services.config.methods.select_proposal != "recharness_group":
+                raise ValueError("Measured formal selection requires the RecHarness grouped execution protocol")
+            raw = self.services.store.get(f"execution_plan:{selection.measured_experiment_id}")
+            if raw is None:
+                raise ValueError("Selected formal experiment lacks its frozen execution plan")
+            plan = ExperimentPlan.model_validate(raw)
+            if (plan.proposal != proposal or plan.round_id != ctx.round_id or plan.kind != "formal"
+                    or plan.parent_id != ctx.champion.experiment_id or plan.protocol_id != ctx.scenario.protocol_id):
+                raise ValueError("Selected formal experiment does not match its proposal, parent or protocol")
+            directory = ctx.run_dir / "rounds" / ctx.round_id
+            write_json(directory / "proposal.json", {"candidates": proposals.model_dump(mode="json"),
+                                                      "selection": selection.model_dump(mode="json")})
+            write_json(directory / "plan.json", plan)
+            return plan
         request = PlanInput(ctx, proposal, scope, knowledge, selection)
         details = self.build_plan.run(request)
         if proposal.action and ctx.scenario.source_mode != "source":

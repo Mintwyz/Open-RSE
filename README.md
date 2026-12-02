@@ -1,6 +1,6 @@
 # OpenRSE
 
-OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，Agent 分析代码、提出并实现改进，训练和评测候选，再根据结果继续研究。框架包含 Proposal、Execution、Evolution 三个模块、13 个步骤和 28 个可选方法实例，使用 mini-swe-agent 执行源码探索与修改。
+OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，Agent 分析代码、提出并实现改进，训练和评测候选，再根据结果继续研究。框架包含 Proposal、Execution、Evolution 三个模块、13 个步骤和 35 个可选方法实例，使用 mini-swe-agent 执行源码探索与修改。
 
 本仓库交付可运行框架及六类推荐任务。每个任务独立启动，默认执行基线和两轮研究。
 
@@ -9,7 +9,7 @@ OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，
 ```mermaid
 flowchart TB
     Input["任务 YAML · CLI · 本地工作台"] --> Control["orchestrator.py<br/>基线、研究轮次、冠军与结果"]
-    subgraph Research["三模块 · 13 步 · 28 个可选研究实例"]
+    subgraph Research["三模块 · 13 步 · 35 个可选研究实例"]
         direction LR
         P["proposal/<br/>范围、知识、生成、筛选、计划"] --> E["execution/<br/>仓库、实现、训练、评测、分析"]
         E --> V["evolution/<br/>证据、经验、更新"]
@@ -26,13 +26,15 @@ flowchart TB
 
 三个模块均采用 `flow.py`、`steps.py`、`interfaces.py`、`methods/`：分别负责步骤编排、实例选择与公共校验、输入输出契约、方法实现。方法按步骤归档，`methods/__init__.py` 注册与导出；六任务适配器负责各自的执行协议。
 
-| 模块 | 方法代码位置 | 计入 28 项的实例数 |
+| 模块 | 方法代码位置 | 计入 35 项的实例数 |
 | --- | --- | --- |
-| 提议 | [proposal/methods/](src/openrse/proposal/methods/)：范围、知识、生成、筛选、计划 | 13 |
+| 提议 | [proposal/methods/](src/openrse/proposal/methods/)：范围、知识、生成、筛选、计划 | 17 |
 | 执行 | [execution/methods/](src/openrse/execution/methods/)：意图、机制、固定评测、效果、假设、分群 | 6 |
-| 自进化 | [evolution/methods/](src/openrse/evolution/methods/)：反馈、经验、更新 | 9 |
+| 自进化 | [evolution/methods/](src/openrse/evolution/methods/)：反馈、经验、更新 | 12 |
 
-基础仓库分析、实现、训练、额外解码计划及 default 别名/组合继续保留，不重复计入 28 项。方法选择与 harness 选择分别配置，研究方法可复用结构化 LLM 或 mini-swe 的执行能力。
+新增论文方法的共享实现位于 `reproductions/`，与三个模块的方法一起注册。
+
+基础仓库分析、实现、训练、额外解码计划及 default 别名/组合继续保留，不重复计入 35 项。方法选择与 harness 选择分别配置，研究方法可复用结构化 LLM 或 mini-swe 的执行能力。
 
 ## 安装
 
@@ -111,7 +113,7 @@ openrse run onetrans --executor docker
 
 ## 配置与工作台
 
-在任务 YAML 中设置 `scenario.goal`、研究方法 `methods`、执行方式 `harnesses`、训练参数与调用预算。框架默认总调用上限为 2000，每轮 1000；TIGER 模板总上限为 1000，实际额度以所选 YAML 为准。费用未知的第三方请求会单独记账。六份 YAML 合计选择全部 28 个实例，选择覆盖不等于各实例取得算法收益。
+在任务 YAML 中设置 `scenario.goal`、研究方法 `methods`、执行方式 `harnesses`、训练参数与调用预算。框架默认总调用上限为 2000，每轮 1000；TIGER 模板总上限为 1000，实际额度以所选 YAML 为准。费用未知的第三方请求会单独记账。六份原任务 YAML 合计选择原有 28 个实例；新增的 7 个论文方法实例通过 `configs/papers/` 选择。选择覆盖不等于各实例取得算法收益。
 
 ```sh
 openrse run --plan
@@ -134,6 +136,17 @@ openrse inspect --run-dir runs/<运行目录>
 ```
 
 恢复沿用已记录预算和检查点，需要相同代码、配置和执行环境。实验完成、指标改善和研究假设成立分别记录；公共验证集分数不是隐藏测试成绩。
+
+## 论文方法实例
+
+RecHarness 和 VirtualMLE 作为可选方法接入现有步骤，分别提供方向路由与反馈、分层记忆与反思。两篇示例配置使用 HSTU / Amazon Beauty；原六份任务配置保持原来的方法选择。
+
+```sh
+openrse run --config configs/papers/recharness_hstu_beauty.yaml --plan
+openrse run --config configs/papers/virtualmle_hstu_beauty.yaml --plan
+```
+
+移除 `--plan` 后执行对应论文流程。方法标识、模块映射、配置项和最小实现范围见 [论文方法说明](docs/paper_methods.md)。
 
 ## 仓库内容
 

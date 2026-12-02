@@ -100,8 +100,13 @@ class ResearchOrchestrator:
             # The shared execution service allows future selectors to run probes without
             # constructing another controller or bypassing the shared budget/store.
             def run_experiment(plan, ctx):
-                if plan.kind != "probe":
-                    raise ValueError("Selection subexperiments must have kind=probe.")
+                grouped = (self.config.recharness is not None
+                           and self.config.methods.select_proposal == "recharness_group"
+                           and plan.kind == "formal"
+                           and plan.proposal.metadata.get("paper") == "recharness"
+                           and plan.experiment_id == plan.proposal.proposal_id)
+                if plan.kind != "probe" and not grouped:
+                    raise ValueError("Selection requires a probe or an attributed RecHarness formal trial.")
                 return execution.run(plan, ctx)
 
             services = MethodServices(config=self.config, store=store, reasoner=reasoner,
@@ -144,7 +149,7 @@ class ResearchOrchestrator:
                     if self.config.scenario.source_mode == "source" and result.disposition == "framework_error":
                         reason = "framework_error"
                         break
-                    if result.kind != "probe":
+                    if result.kind != "probe" and not self.config.recharness:
                         store.update_champion(result.model_dump(mode="json"), self.config.scenario.direction,
                                               self.config.scenario.metric, self.config.scenario.protocol_id)
                     try:
@@ -337,6 +342,9 @@ class ResearchOrchestrator:
 
     def _context(self, store, round_id):
         champion = store.get("champion")
+        if self.config.recharness and champion and int(round_id) > 0:
+            from openrse.reproductions.recharness import research_parent
+            champion = research_parent(store, ExperimentResult.model_validate(champion)).model_dump(mode="json")
         memories = [MemoryRecord.model_validate(m) for m in store.memories()
                     if m.get("status") != "retracted" and m.get("task_id") == self.config.scenario.task_id]
         previous = None
@@ -420,6 +428,9 @@ class ResearchOrchestrator:
                         "formal_plans_started": sum(k.startswith("execution_plan:") and v.get("kind") == "formal"
                                                     for k,v in state.items()),
                         "formal_plans_settled": len(formal),
+                        "formal_trials": {"recorded": len(formal),
+                            "evaluated": sum(evaluated(result) for result in formal),
+                            "failed": sum(result.get("status") == "failed" for result in formal)},
                         "baseline_comparison": {"metric": metric, "direction": direction,
                             "baseline": baseline, "champion": champion.metrics[metric], "delta": delta,
                             "improved": delta < 0 if direction == "min" else delta > 0}})
@@ -427,7 +438,7 @@ class ResearchOrchestrator:
             {"experiment_id": value["identity"]["plan"]["experiment_id"], "training_complete": True,
              "log": value["log"], "formal_evaluated": any(
                  evaluated(result) and result["experiment_id"] == value["identity"]["plan"]["experiment_id"]
-                 and result["code_version"] == value["identity"]["candidate"] for result in candidates)}
+                 and result["code_version"] == value["identity"]["candidate"] for result in formal)}
             for key, value in state.items() if key.startswith("training_commit:")
             and value["identity"]["plan"]["kind"] == "formal"]
         if store.get("holdout"):

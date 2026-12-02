@@ -281,6 +281,8 @@ class MethodRegistry:
                 and scenario.source_mode != "source"):
             raise ValueError("Selecting a measured implementation requires source mode")
         validate_task_selection(config, leaves)
+        from openrse.reproductions import validate_selection
+        validate_selection(config)
         if not baseline_only:
             from openrse.config import validate_inputs
             validate_inputs(config, leaves, checkpoint_from_prior=checkpoint_from_prior)
@@ -367,6 +369,8 @@ def build_registry() -> MethodRegistry:
     register_proposal(registry)
     register_execution(registry)
     register_evolution(registry)
+    from openrse.reproductions import register_methods
+    register_methods(registry)
     return registry
 
 

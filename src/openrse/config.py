@@ -28,6 +28,8 @@ def _resolve_task(raw: dict, base: Path) -> AppConfig:
     if config.scenario.task_manifest is not None:
         config.scenario.task_manifest = (base / config.scenario.task_manifest).resolve()
     config.scenario.knowledge_paths = [(base / p).resolve() for p in config.scenario.knowledge_paths]
+    if config.virtualmle:
+        config.virtualmle.long_memory_paths = [(base / p).resolve() for p in config.virtualmle.long_memory_paths]
     for observer in config.scenario.behavior_checks:
         observer.script = (base / observer.script).resolve()
     for field in ("prepare_root", "research_checkpoint", "policy_observations", "memory_source"):

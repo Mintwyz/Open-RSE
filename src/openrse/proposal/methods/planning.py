@@ -43,6 +43,7 @@ def scoped_plan(services, request, domain):
 
 def requested_plan(services, request):
     from functools import partial
+    from openrse.reproductions import paper_execution_controls
     from openrse.execution.interfaces import observation_capabilities
     from openrse.evolution.policy import active_rules, matches
     rule_observations = {"rule-" + hashlib.sha256(rule["id"].encode("utf-8")).hexdigest()[:16]: rule["check"]
@@ -71,7 +72,8 @@ def requested_plan(services, request):
         parameter_validator=partial(validate_parameters, request.ctx.scenario) if callable(validate_parameters) else None,
         execution_controls=controls,
         execution_validator=partial(resolver, request.ctx.scenario, request.kind) if callable(resolver) else None,
-        frozen_observations=frozen)
+        frozen_observations=frozen,
+        frozen_execution_controls=paper_execution_controls(services.config, request.kind))
 
 
 def planning_execution_context(services, request):

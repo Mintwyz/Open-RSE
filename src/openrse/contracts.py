@@ -188,6 +188,38 @@ class TaskAcceptanceConfig(Contract):
         return methods
 
 
+class EditArm(Contract):
+    arm_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    instruction: str = Field(min_length=1)
+    jump: bool = False
+
+
+class RecHarnessConfig(Contract):
+    arms: list[EditArm] = Field(default_factory=lambda: [
+        EditArm(arm_id="optimization", instruction="Change the learning rate or its schedule."),
+        EditArm(arm_id="regularization", instruction="Change dropout or weight decay."),
+        EditArm(arm_id="capacity", instruction="Change model width, depth or attention heads."),
+        EditArm(arm_id="architecture", instruction="Make one structural architecture change.", jump=True),
+    ])
+    stagnation_window: int = Field(default=2, ge=1)
+    stagnation_threshold: float = Field(default=0, ge=0)
+    retune_rounds: int = Field(default=1, ge=1)
+    jump_margin: float = Field(default=0.00001, ge=0)
+
+    @model_validator(mode="after")
+    def unique_arms(self):
+        if len({arm.arm_id for arm in self.arms}) != len(self.arms):
+            raise ValueError("RecHarness arm IDs must be unique")
+        return self
+
+
+class VirtualMLEConfig(Contract):
+    backbone: str = "hstu"
+    context_tags: list[str] = Field(default_factory=lambda: ["sequential_recommendation"])
+    long_memory_paths: list[Path] = Field(default_factory=list)
+    short_window: int = Field(default=8, ge=1, le=100)
+
+
 class AppConfig(Contract):
     scenario: ScenarioSpec
     model: ModelConfig = Field(default_factory=ModelConfig)
@@ -200,6 +232,8 @@ class AppConfig(Contract):
     research_checkpoint: Path | None = None
     policy_observations: Path | None = None
     memory_source: Path | None = None
+    recharness: RecHarnessConfig | None = None
+    virtualmle: VirtualMLEConfig | None = None
     proposal_count: int = Field(default=3, ge=1, le=10)
     agent_step_limit: int = Field(default=80, ge=1)
     agent_timeout: int = Field(default=1200, gt=0)
@@ -230,6 +264,7 @@ class ProposalSpec(Contract):
     action: dict[str, Any] = Field(default_factory=dict)
     expected_impact: str
     verification: str
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class ProposalBatch(Contract):
@@ -239,6 +274,7 @@ class ProposalBatch(Contract):
 class Selection(Contract):
     proposal_id: str
     rationale: str
+    measured_experiment_id: str | None = None
     probe_experiment_id: str | None = None
     probe_code_version: str | None = None
     probe_evidence: dict[str, Any] = Field(default_factory=dict)

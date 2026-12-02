@@ -90,6 +90,28 @@ def _leaves(method, name):
         yield method[name]
 
 
+def _group_selection(store, round_id, active, final):
+    config = store.get("config", {})
+    if (config.get("recharness") is None or
+            config.get("methods", {}).get("select_proposal") != "recharness_group"):
+        return False
+    group = store.get(f"recharness:group:{round_id}")
+    if group is None:
+        return False
+    chosen = [row for row in group.get("trials", [])
+              if row.get("plan", {}).get("experiment_id") == active]
+    if group.get("selected") != active or len(chosen) != 1:
+        raise ValueError("Grouped receipt does not identify its selected measured trial")
+    plan, result = chosen[0]["plan"], chosen[0]["result"]
+    if (store.get("execution_plan:" + active) != plan or
+            plan.get("parent_id") != group.get("parent", {}).get("experiment_id") or
+            plan.get("proposal", {}).get("metadata", {}).get("group_id") != round_id or
+            any(result.get(key) != final.get(key) for key in
+                ("experiment_id", "round_id", "protocol_id", "code_version"))):
+        raise ValueError("Grouped receipt differs from its frozen plan or measured result")
+    return True
+
+
 def _collect(run_dir, phase, instances):
     """Read resolved methods and successful, non-baseline/non-probe step checkpoints."""
     for entry in instances.values():
@@ -142,12 +164,13 @@ def _collect(run_dir, phase, instances):
                         or final.get("disposition") != "measured" or not final.get("attempts")):
                     continue
                 attempt = (final.get("attempts") or [{}])[-1].get("number", 1)
+                grouped = _group_selection(store, round_id, active, final)
                 plan_scope = round_id if active == f"exp-{round_id}" else f"{round_id}:{active}"
-                proposal_scope = (round_id if plan_scope == round_id else
+                proposal_scope = (round_id if grouped or plan_scope == round_id else
                                   f"{round_id}:proposal-r{active.rsplit('-r', 1)[-1]}")
                 attempt_scope = plan_scope if attempt == 1 else f"{plan_scope}::attempt-{attempt}"
                 if item["step"] in ("resolve_scope","retrieve_knowledge","generate_proposals","select_proposal","build_plan"):
-                    expected_scope = proposal_scope
+                    expected_scope = f"{active}:plan" if grouped and item["step"] == "build_plan" else proposal_scope
                 elif item["step"] == "analyze_repository":
                     expected_scope = final["attempts"][-1].get("evidence", {}).get("repository_scope", plan_scope)
                 elif item["step"] in ("implement_and_check","run_training","evaluate","analyze_result"):

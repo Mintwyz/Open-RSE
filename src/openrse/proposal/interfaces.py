@@ -115,9 +115,11 @@ def proposal_response(count, *, source=False, exact=True, excluded=()):
 
 
 def selection_response(proposals):
+    """Model estimates choose proposals; execution references come from programs."""
     ids = tuple(proposal.proposal_id for proposal in proposals)
-    return create_model("RequestedSelection", __base__=Selection,
-                        proposal_id=(Literal[ids], Field(description="Choose one of these generated proposal IDs.")))
+    return create_model("RequestedSelection", __base__=Contract,
+        proposal_id=(Literal[ids], Field(description="Choose one of these generated proposal IDs.")),
+        rationale=(str, Field(description="Explain the choice using supplied evidence. References in prose do not claim an executed proposal.")))
 
 
 def equivalent_parameters(left, right, *, encoding="scalar_cli"):
@@ -153,7 +155,7 @@ def selected_source_action_matches(proposal, details, defaults=None):
 def plan_response(request, required_kinds, *, parent_control_supported=False,
                   execution_capabilities=None, parameter_validator=None, observation_capabilities=None,
                   required_rule_observations=None, execution_controls=None, execution_validator=None,
-                  frozen_observations=None):
+                  frozen_observations=None, frozen_execution_controls=None):
     source = request.ctx.scenario.source_mode == "source"
     selection = getattr(request, "selection", None)
     selected = selection.probe_evidence if selection else {}
@@ -179,6 +181,9 @@ def plan_response(request, required_kinds, *, parent_control_supported=False,
             if controls.get(name) is not None:
                 execution_fields[name] = (Literal[controls[name]] | None,
                     Field(default=None, description="Fixed task control; omit to inherit. Do not change it."))
+        for name, value in (frozen_execution_controls or {}).items():
+            execution_fields[name] = (None, None) if value is None else (
+                Literal[value] | None, Field(default=None, description="Shared comparison control; omit to inherit, or preserve exactly."))
         execution = create_model("BoundedExecution", __base__=ExecutionSpec, **execution_fields)
         fields["execution"] = (execution, Field(default_factory=execution))
         observation_type = ObservationSpec

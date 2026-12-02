@@ -24,10 +24,14 @@ REASONING = {
     "reusable_methods",
     "mechanism_verification",
     "intent_verification",
+    "virtualmle_reflection",
+    "recharness_routed",
 }
 
 
 def capability(step, method):
+    if step == "retrieve_knowledge" and method == "virtualmle_memory":
+        return "reason"
     if step == "run_training" and method == "default":
         # Training itself is programmatic; declared mechanism observations may reason.
         return "reason"
@@ -52,7 +56,7 @@ class MiniReasoner:
             pending_groups=completion_groups(
                 self.services.config, self.request,
                 purpose="check" if task.startswith(("resolve_", "repair_")) else
-                    "feedback" if self.method in {"hypothesis_analysis", "reflective_summary", "reusable_methods", "segment_diagnostics"} else "implementation",
+                    "feedback" if self.method in {"hypothesis_analysis", "reflective_summary", "reusable_methods", "virtualmle_reflection", "segment_diagnostics"} else "implementation",
                 kind="intent" if "intent" in task else "mechanism"),
             purpose="check" if task.startswith(("resolve_", "repair_")) else self.method,
             call_cap=handoff.exploration_calls + handoff.submission_calls if handoff else None,
