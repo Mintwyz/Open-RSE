@@ -146,7 +146,8 @@ class ResearchOrchestrator:
                         break
                     if result.kind != "probe":
                         store.update_champion(result.model_dump(mode="json"), self.config.scenario.direction,
-                                              self.config.scenario.metric, self.config.scenario.protocol_id)
+                                              self.config.scenario.metric, self.config.scenario.protocol_id,
+                                              min_gain=getattr(adapter, "promotion_margin", 0))
                     try:
                         evolution.run(result, ctx)
                     except BudgetExceeded:

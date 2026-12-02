@@ -109,25 +109,28 @@ def image_environment():
     return {name: pins[role] for role, name in _WORKER_IMAGES.items()} if pins else {}
 
 
-def local_runtime_identity(python):
-    """Probe the selected task interpreter, including one actual CUDA operation."""
+def local_runtime_identity(python, *, cpu=False):
+    """Probe the selected task interpreter with one actual tensor operation."""
     probe = """
 import json, os, platform, sys, torch
-assert torch.ones(1, device="cuda").item() == 1
+device = sys.argv[1]
+assert torch.ones(1, device=device).item() == 1
 print(json.dumps(dict(python=os.path.abspath(sys.executable), python_version=platform.python_version(),
-                      torch=torch.__version__, cuda=torch.version.cuda, device=torch.cuda.get_device_name(),
+                      torch=torch.__version__, cuda=torch.version.cuda,
+                      device=torch.cuda.get_device_name() if device == "cuda" else "cpu",
                       platform=platform.system() + "/" + platform.machine(),
                       nccl_available=torch.distributed.is_available() and torch.distributed.is_nccl_available())))
 """
     try:
-        completed = subprocess.run([python, "-I", "-B", "-c", probe], capture_output=True, text=True,
+        device = "cpu" if cpu else "cuda"
+        completed = subprocess.run([python, "-I", "-B", "-c", probe, device], capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=60)
         if completed.returncode:
             detail = completed.stderr.strip().splitlines()
             raise ValueError(detail[-1] if detail else f"exit code {completed.returncode}")
         return json.loads(completed.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise ValueError(f"Local CUDA check failed for {python}: {exc}") from exc
+        raise ValueError(f"Local {device.upper()} check failed for {python}: {exc}") from exc
 
 
 @contextmanager

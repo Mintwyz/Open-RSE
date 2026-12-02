@@ -21,9 +21,10 @@ class AnalyzeRepositoryMethod:
         self.services = services
 
     def __call__(self, request: RepositoryInput) -> AgentTaskResult:
-        if request.plan.kind == "baseline":
+        if request.plan.kind == "baseline" or request.plan.reference_probe:
+            purpose = "parent reference" if request.plan.reference_probe else "baseline"
             return AgentTaskResult(task_id=f"{request.plan.experiment_id}-analyze", status="success",
-                                   summary="Unchanged baseline; no repository subagent required.")
+                                   summary=f"Unchanged {purpose}; no repository subagent required.")
         services, ctx, plan = self.services, request.ctx, request.plan
         if plan.probe_experiment_id:
             # ExecutionModule._probe_source has validated the measured source,

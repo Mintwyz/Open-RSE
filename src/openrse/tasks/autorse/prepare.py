@@ -282,13 +282,15 @@ def prepare(root, task, python, archive=None, *, config=None):
         imports = {"tiger": ["numpy"], "hstu": ["numpy"], "rankmixer": ["numpy"], "intsr": ["numpy", "pandas"],
                    "onetrans": ["numpy", "polars"], "wukong": ["numpy", "pandas"]}[task]
     command = "import " + ", ".join(imports)
-    if not projection_only:
+    cpu = task == "hstu" and source and config.scenario.device == "cpu" and not projection_only
+    if not projection_only and not cpu:
         command += "; assert torch.cuda.is_available(), 'CUDA unavailable'"
     check = subprocess.run([str(python), "-c", command], cwd=Path(__file__).parent, capture_output=True)
     if check.returncode:
         if projection_only:
             raise ValueError(f"Task interpreter {python} needs the host projection dependencies: {', '.join(imports)}")
-        raise ValueError(f'Install CUDA PyTorch in the task environment, then run "{python}" -m pip install -r "{deps}"')
+        build = "CPU" if cpu else "CUDA"
+        raise ValueError(f'Install {build} PyTorch in the task environment, then run "{python}" -m pip install -r "{deps}"')
     return get_adapter(task).prepare(root, env, python, archive, config=config)
 
 
@@ -378,12 +380,14 @@ def prepare_settings_task(root, env, python, archive, spec, *, config=None):
             "prepared_sha256": data["prepared_sha256"], "protocol_id": data["protocol_id"],
             "preparation_sha256": preparation_fingerprint(),
         })
-    scenario.task_id = task + "-" + spec.DATASET
+    if task != "hstu":
+        scenario.task_id = task + "-" + spec.DATASET
     scenario.repository = workspace
     scenario.python = str(python)
     scenario.task_manifest = manifest
     scenario.protocol_id = execution_protocol_id(data["protocol_id"], getattr(scenario, "execution", None))
-    scenario.device = "gpu:0"
+    if task != "hstu" or scenario.device != "cpu":
+        scenario.device = "gpu:0"
     restriction = "Only change model.json within the declared action space."
     if scenario.source_mode == "source":
         scenario.constraints = [item for item in scenario.constraints if item != restriction]

@@ -14,6 +14,32 @@ class HstuTaskAdapter(PublicTaskAdapter):
     spec = spec
     score = staticmethod(score)
 
+    @property
+    def promotion_margin(self):
+        return 0.0001 if self.scenario.execution.validation_split == "probe_select" else 0
+
+    def agent_context(self, scenario):
+        context = super().agent_context(scenario)
+        if scenario.execution.validation_split == "probe_select":
+            context["ranking_trials"] = {
+                "training_validation": "probe",
+                "ranking_trial_evaluation": "probe",
+                "formal_evaluation": "select",
+                "instruction": "Keep the native launcher, checkpoint paths and ranking contract intact. "
+                               "Use identical initialization and training behavior in both phases.",
+            }
+        return context
+
+    def read_evaluation(self, artifacts):
+        metrics = super().read_evaluation(artifacts)
+        if self.scenario.execution.validation_split == "probe_select":
+            training = json.loads((artifacts / "training.json").read_text())
+            evaluation = json.loads((artifacts / "protocol.json").read_text())
+            partition = "probe" if training["kind"] == "probe" else "select"
+            if training.get("evaluation_partition") != "probe" or evaluation.get("evaluation_partition") != partition:
+                raise ValueError("HSTU evaluation used the wrong user partition")
+        return metrics
+
     def verify_intent(self, request):
         """Retain archived settings-plan validation; source steps use shared observers."""
         current = self.config(request.workspace)

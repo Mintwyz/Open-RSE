@@ -56,6 +56,10 @@ def check_model(config: AppConfig) -> None:
 def check_executor_platform(scenario):
     if scenario.executor == "docker" and scenario.source_mode != "source":
         raise ValueError("The Docker executor requires source_mode: source.")
+    if scenario.adapter == "hstu" and scenario.device == "cpu" and (
+        scenario.executor != "local" or scenario.source_mode != "source"
+    ):
+        raise ValueError("HSTU CPU execution requires local source mode.")
     if (scenario.executor == "local" and scenario.source_mode == "source" and os.name == "nt"
             and scenario.adapter in {"rankmixer", "onetrans"}):
         raise ValueError(f"{scenario.adapter} requires Linux NCCL for its training protocol. "
@@ -75,7 +79,8 @@ def check_task_runtime(config: AppConfig, *, baseline_only=False):
         check_bash()
     if scenario.source_mode == "source" and scenario.adapter in AUTORSE_ADAPTERS:
         from openrse.runtime.isolation import local_runtime_identity
-        identity = local_runtime_identity(scenario.python)
+        cpu = scenario.adapter == "hstu" and scenario.device == "cpu"
+        identity = local_runtime_identity(scenario.python, cpu=cpu)
         if scenario.adapter in {"rankmixer", "onetrans"} and not identity["nccl_available"]:
             raise ValueError(f"{scenario.adapter} requires a CUDA PyTorch build with NCCL.")
         return identity

@@ -33,6 +33,7 @@ def execution_protocol_id(base, spec):
 def resolve_execution_spec(scenario, kind, execution=None):
     """Resolve effective controls without inspecting source paths or writing receipts."""
     base = _values(getattr(scenario, "execution", None))
+    formal = dict(base)
     fixed = getattr(scenario, "adapter", None) == "tiger" and getattr(scenario, "training_mode", None) != "retrain"
     if kind == "probe":
         probe = _values(getattr(scenario, "probe_execution", None))
@@ -45,6 +46,32 @@ def resolve_execution_spec(scenario, kind, execution=None):
                 raise ValueError(f"Probe {key} exceeds the task's configured limit")
         base.update(probe)
     proposed = _values(execution)
+    partition = formal.get("validation_split")
+    if base.get("validation_split") != partition or proposed.get("validation_split", partition) != partition:
+        raise ValueError("Validation split is fixed by the task")
+    if partition:
+        if scenario.adapter != "hstu" or scenario.source_mode != "source":
+            raise ValueError("Probe/select validation requires the HSTU source task")
+        short = _values(scenario.probe_execution).get("max_optimizer_steps")
+        full = formal.get("max_optimizer_steps")
+        if not short or not full or short >= full:
+            raise ValueError("Set explicit HSTU probe and full step limits with probe < full")
+        if base.get("max_optimizer_steps") != (short if kind == "probe" else full):
+            raise ValueError("HSTU trial must use the fixed step budget")
+        if proposed.get("max_optimizer_steps", base["max_optimizer_steps"]) != base["max_optimizer_steps"]:
+            raise ValueError("A candidate cannot change the HSTU trial step budget")
+        if any(values.get(name) is not None for values in (base, proposed)
+               for name in ("entrypoint", "max_epochs", "max_evaluation_users")):
+            raise ValueError("HSTU ranking trials use the native entrypoint and fixed users and steps")
+        if base.get("training_user_limit") != formal.get("training_user_limit"):
+            raise ValueError("HSTU trial training users must match full retraining")
+        if proposed.get("training_user_limit", formal.get("training_user_limit")) != formal.get("training_user_limit"):
+            raise ValueError("A candidate cannot change the HSTU training population")
+        if base.get("parameters") != formal.get("parameters"):
+            raise ValueError("HSTU trial configuration cannot override the shared formal parameters")
+        if any(key.removeprefix("--").replace("_", "-") == "patience"
+               for values in (base, proposed) for key in values.get("parameters", {})):
+            raise ValueError("HSTU ranking trials control checkpoint selection")
     if fixed:
         for values in (base, proposed):
             if any(values.get(key) is not None for key in ("max_optimizer_steps", "max_epochs", "training_user_limit")):
@@ -114,6 +141,8 @@ def validate_execution_receipt(request, observed, *, task=None, candidate_argv=N
         raise ValueError("Missing actual training update-cycle count")
     if spec.get("max_optimizer_steps") is not None and steps > spec["max_optimizer_steps"]:
         raise ValueError("Training exceeded max_optimizer_steps")
+    if spec.get("validation_split") and steps != spec["max_optimizer_steps"]:
+        raise ValueError("HSTU ranking trial finished before its fixed step budget")
     if spec.get("max_epochs") is not None:
         epochs = observed.get("stage_epochs")
         if (not isinstance(epochs, dict) or not epochs

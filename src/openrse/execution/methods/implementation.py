@@ -20,7 +20,7 @@ class ImplementAndCheckMethod:
         last_failure = None
         feedback = request.retry_feedback
         for attempt in range(attempts):
-            if plan.kind != "baseline" and not plan.probe_experiment_id:
+            if plan.kind != "baseline" and not plan.reference_probe and not plan.probe_experiment_id:
                 outcome = services.runner.run(AgentTask(
                     task_id=f"{plan.experiment_id}-implement-{request.attempt_number - 1 + attempt}", role="implementer",
                     goal=plan.details.implementation_task + (

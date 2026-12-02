@@ -61,6 +61,7 @@ class ExecutionSpec(Contract):
     max_evaluation_users: int | None = Field(default=None, gt=0)
     timeout_seconds: int | None = Field(default=None, gt=0)
     initialization: Literal["fresh", "pretrained"] | None = None
+    validation_split: Literal["probe_select"] | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)
     entrypoint: str | None = None
 
@@ -283,6 +284,13 @@ class ExperimentPlan(Contract):
     revises: str | None = None
     probe_experiment_id: str | None = None
     probe_code_version: str | None = None
+    reference_probe: bool = False
+
+    @model_validator(mode="after")
+    def validate_reference_probe(self):
+        if self.reference_probe and (self.kind != "probe" or self.parent_id is None or self.probe_experiment_id):
+            raise ValueError("A reference probe must measure the current parent source")
+        return self
 
 
 class ArtifactBundle(Contract):

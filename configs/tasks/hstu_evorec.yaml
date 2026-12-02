@@ -1,0 +1,39 @@
+prepare_root: ../..
+proposal_count: 1
+max_execution_attempts: 2
+run_root: ../../runs
+scenario:
+  task_id: hstu-evorec
+  adapter: hstu
+  goal: Improve HSTU Beauty NDCG@10 by evolving the architecture and training recipe using evidence from prior rounds.
+  source_mode: source
+  repository: ../../tasks/hstu/source
+  task_manifest: ../../tasks/hstu/task.json
+  metric: ndcg_at_10
+  direction: max
+  protocol_id: autorse-public-v2-hstu-full
+  command_timeout: 43200
+  knowledge_paths: [../../sources/papers/hstu/hstu_2402.17152.md]
+  constraints:
+    - Preserve the candidate catalog, held-out users and HSTU full-ranking evaluator.
+    - Keep the diff focused on one hypothesis and include evidence for failures as well as gains.
+methods:
+  retrieve_knowledge: paper_retrieval
+  generate_proposals: evorec_research
+  build_plan: training_plan
+  implement_and_check: evorec_code
+  analyze_result: effect_analysis
+  distill_experience: evorec_periodic_skills
+  apply_update: evorec_skill_library
+harnesses:
+  select_proposal.model_estimate: direct_llm
+  build_plan.training_plan: direct_llm
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: null
+  max_tokens: 8192
+  timeout_seconds: 180
+budget:
+  max_rounds: 6
+  wall_time_seconds: 172800

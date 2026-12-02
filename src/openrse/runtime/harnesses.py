@@ -36,7 +36,7 @@ def capability(step, method):
     if (
         method == "default"
         and step in {"analyze_repository", "implement_and_check"}
-        or method == "intent_verification"
+        or method in {"intent_verification", "evorec_code"}
     ):
         return "code"
     return "program"
