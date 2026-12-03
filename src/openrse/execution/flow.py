@@ -150,7 +150,8 @@ class ExecutionModule:
         if not raw_plan or not raw_result:
             raise ValueError("Selected probe lacks a persisted plan and result.")
         probe = ExperimentPlan.model_validate(raw_plan)
-        if (probe.experiment_id != plan.probe_experiment_id or probe.kind != "probe" or probe.round_id != plan.round_id
+        if (probe.experiment_id != plan.probe_experiment_id or probe.kind != "probe" or probe.reference_probe
+                or probe.round_id != plan.round_id
                 or probe.protocol_id != plan.protocol_id or probe.parent_id != plan.parent_id or probe.proposal != plan.proposal):
             raise ValueError("Selected probe belongs to a different plan, proposal, round, parent or protocol.")
         probe_settings = execution_evidence(self.services, ctx, probe)["candidate_execution"]
@@ -190,7 +191,8 @@ class ExecutionModule:
         parent = (ctx.champion.artifacts.workspace if ctx.champion and plan.kind != "baseline"
                   else ctx.scenario.repository)
         source_mode = ctx.scenario.source_mode == "source"
-        limit = self.services.config.max_execution_attempts if source_mode and plan.kind != "baseline" else 1
+        source_candidate = source_mode and plan.kind != "baseline" and not plan.reference_probe
+        limit = self.services.config.max_execution_attempts if source_candidate else 1
         parent_version = source_digest(parent)
         if ctx.champion and plan.kind != "baseline" and parent_version != ctx.champion.code_version:
             raise ValueError("Parent candidate source changed after evaluation.")
@@ -245,7 +247,7 @@ class ExecutionModule:
                 evidence["repository"] = {"task_id": repository.task_id,
                     "trajectory": str(repository.trajectory) if repository.trajectory else None,
                     "logs": str(repo_logs)}
-                report = feasibility(repository, required=source_mode and plan.kind != "baseline")
+                report = feasibility(repository, required=source_candidate)
                 if report and (source_mode or report.decision != "ready"):
                     try:
                         evidence["verified_references"] = checked_references(repository, report,
@@ -284,9 +286,10 @@ class ExecutionModule:
                     evidence["implementation"] = implementation.model_dump(mode="json")
                     intervention = execution_evidence(self.services, ctx, plan)
                     evidence["research_execution"] = intervention
-                    if (source_mode and plan.kind != "baseline" and code_version == parent_version
-                            and not intervention["changed"]):
+                    if source_candidate and code_version == parent_version and not intervention["changed"]:
                         raise CandidateFailure({"message": "The implementation leaves parent source and research execution unchanged."})
+                    if plan.reference_probe and code_version != parent_version:
+                        raise ValueError("Reference probe source differs from its parent")
                     stage = "run_training"
                     binding = {"candidate": code_version, "parent": parent_version, "protocol": plan.protocol_id,
                                "research_execution": intervention,

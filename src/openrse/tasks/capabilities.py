@@ -52,6 +52,10 @@ def method_support(scenario, step, method):
         return source or callable(getattr(adapter, "actions", None))
     if (step, method) == ("select_proposal", "probe_screening"):
         return source or getattr(adapter, "supports_short_probe", False)
+    if method.startswith("recrsi_"):
+        return source and scenario.adapter == "hstu"
+    if method.startswith("evorec_"):
+        return source
     hook = {("implement_and_check", "intent_verification"): "verify_intent",
             ("run_training", "mechanism_verification"): "verify_mechanism",
             ("analyze_result", "segment_diagnostics"): "segments"}.get((step, method))

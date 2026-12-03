@@ -140,6 +140,8 @@ def local_child(task_worker, source, scratch, projection, weights, stage, kind, 
     child_env = {**inherited, **env, "OPENRSE_EXECUTOR": "local", "OPENRSE_INPUT": str(projection),
                  "PYTHONDONTWRITEBYTECODE": "1", "OPENRSE_CANDIDATE_ROOT": str(base),
                  "OPENRSE_LOAD_RECEIPT": str(scratch / "loaded.json")}
+    if env.get("OPENRSE_HSTU_CPU") == "1":
+        child_env["CUDA_VISIBLE_DEVICES"] = ""
     if weights is not None:
         child_env["OPENRSE_WEIGHTS"] = str(weights)
     subprocess.run([sys.executable, "-I", "-B", str(task_worker), "isolated-child", stage, kind],
@@ -149,7 +151,7 @@ def local_child(task_worker, source, scratch, projection, weights, stage, kind, 
 
 
 def supervise(spec, stage, manifest, source, out, kind, cfg):
-    from .views import build_view
+    from .views import beauty_validation, build_view
     from .truth import truth
     import numpy as np
 
@@ -172,12 +174,15 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
     tools = workspace_tools()
     task = spec.TASK
     effective_protocol = manifest["protocol_id"]
+    partition = None
     if os.environ.get("OPENRSE_EXECUTION"):
         from .execution import execution_protocol_id
         execution_request = json.loads(os.environ["OPENRSE_EXECUTION"])
         effective_protocol = execution_protocol_id(effective_protocol, execution_request.get("formal_execution"))
         if execution_request.get("protocol_id") != effective_protocol:
             raise ValueError("Execution request differs from the formal training protocol")
+        if task == "hstu" and execution_request["execution"].get("validation_split") == "probe_select":
+            partition = "probe" if stage == "train" or kind == "probe" else "select"
     reference = Path(manifest["prepared_source"])
     data = Path(manifest["input"])
     if (
@@ -202,7 +207,7 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
         scratch = temp / "scratch"
         scratch.mkdir()
         projection = temp / "input"
-        build_view(task, data, projection, training=stage == "train")
+        build_view(task, data, projection, training=stage == "train", partition=partition)
         view_sha256 = input_fingerprint(projection)
         worker = Path(spec.__file__).resolve().with_name("worker.py")
         weights = None
@@ -216,6 +221,8 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
             OPENRSE_SOURCE_PROTOCOL=version,
             OPENRSE_LINES=json.dumps(changed_lines(reference, source)),
         )
+        if task == "hstu" and provenance.get("local_runtime", {}).get("device") == "cpu":
+            env["OPENRSE_HSTU_CPU"] = "1"
         if os.environ.get("OPENRSE_EXECUTION"):
             env["OPENRSE_EXECUTION"] = os.environ["OPENRSE_EXECUTION"]
             env["OPENRSE_EXECUTION_TASK"] = task
@@ -279,6 +286,8 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
                 supplementary_hashes=supplementary_hashes(out),
                 **provenance,
             )
+            if partition:
+                receipt["evaluation_partition"] = partition
             (out / "training.json").write_text(json.dumps(receipt), encoding="utf-8")
         else:
             if (
@@ -288,7 +297,15 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
                 raise ValueError(
                     "Prediction used a different runtime, checkpoint or preprocessor"
                 )
-            observed_truth = truth(task, data)
+            if partition:
+                rows = beauty_validation(data, partition)
+                observed_truth = {
+                    "ids": rows["user_ids"],
+                    "labels": rows["target_items"],
+                    "items": json.loads((data / "metadata.json").read_text())["items"],
+                }
+            else:
+                observed_truth = truth(task, data)
             try:
                 canonical_predictions(
                     task,
@@ -316,4 +333,6 @@ def supervise(spec, stage, manifest, source, out, kind, cfg):
                 supplementary_hashes=training["supplementary_hashes"],
                 **provenance,
             )
+            if partition:
+                receipt["evaluation_partition"] = partition
             (out / "protocol.json").write_text(json.dumps(receipt), encoding="utf-8")

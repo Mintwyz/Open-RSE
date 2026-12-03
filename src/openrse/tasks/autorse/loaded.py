@@ -158,6 +158,8 @@ if __name__ == "__main__":
                 original_init = DataLoader.__init__
                 def observed_init(self, dataset, *args, **kwargs):
                     recorder.execution.observe_users(dataset)
+                    if os.environ.get("OPENRSE_HSTU_CPU") == "1":
+                        kwargs["num_workers"] = 0
                     return original_init(self, dataset, *args, **kwargs)
                 DataLoader.__init__ = observed_init
         recorder.watch_training()

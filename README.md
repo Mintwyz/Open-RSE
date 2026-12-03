@@ -124,6 +124,24 @@ openrse ui --port 8517
 
 工作台随包交付预构建页面，使用 `openrse ui` 不需要 Node.js。若要修改前端，源码位于 `src/openrse/ui/web/`；安装 Node.js 24 后，在仓库根目录执行 `npm ci --prefix src/openrse/ui/web` 和 `npm run build --prefix src/openrse/ui/web`，生成 `src/openrse/ui/index.html`。Python 安装包不包含 Node 依赖或构建缓存。
 
+## HSTU 论文复现
+
+两份独立配置共用这个项目的 HSTU、Amazon Beauty 和全库 NDCG@10。它们也展示了如何给现有 13 个步骤注册方法并通过 YAML 选择。 [方法实现](src/openrse/reproductions/)
+
+| 配置 | 验证的机制 |
+| --- | --- |
+| [hstu_recrsi.yaml](configs/tasks/hstu_recrsi.yaml) | 每轮短训三种候选和当前父版本，在固定 probe 用户上按 NDCG@10 选择候选。重新从同一初始种子完整训练获选源码，在独立 select 用户上按 0.0001 的最小增益判定晋升。 [RecRSI](https://arxiv.org/abs/2610.39352) |
+| [hstu_evorec.yaml](configs/tasks/hstu_evorec.yaml) | 每轮记录假设、源码差异、日志和评测结果。第 5 轮从近期轨迹提炼有证据的技能，并在第 6 轮向研究和代码 Agent 提供适用技能。 [EvoRec](https://arxiv.org/abs/2606.28368) |
+
+```sh
+openrse run --config configs/tasks/hstu_recrsi.yaml --plan
+openrse run --config configs/tasks/hstu_evorec.yaml --plan
+```
+
+配置模型 API 和 HSTU 执行环境后，去掉 `--plan` 即可启动。做小规模本地检查时，可以在配置副本中把 `scenario.device` 设为 `cpu` 并缩小 `scenario.execution.max_optimizer_steps`。RecRSI 还需设置更小的 `scenario.probe_execution.max_optimizer_steps`。EvoRec 至少跑 6 轮才能检查技能生成和后续使用。
+
+RecRSI 用 HSTU 原生的逐 epoch 验证在 probe 用户上选完整训练的权重，并用短训最后一步的权重筛选候选。EvoRec 以本地论文卡提供外部知识，并用词项相似度合并技能。两份配置复现核心流程，使用 Beauty 上的公开验证结果。论文的原数据、模型 API、完整对照实验和线上 A/B 结果需按原实验设置另行验证。
+
 ## 结果与恢复
 
 运行结果保存到 `runs/`。`acceptance.json` 汇总正式步骤与 API 调用；`final/summary.json` 和 `final/report.md` 保存结果；`rounds/` 保存每轮计划、源码修改、训练、评测及反馈。

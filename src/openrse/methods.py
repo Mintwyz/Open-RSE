@@ -277,6 +277,9 @@ class MethodRegistry:
         if set(config.harnesses) - leaves:
             raise ValueError("Harness override must target a selected atomic method.")
         scenario = config.scenario
+        if "select_proposal.recrsi_ranking_trials" in leaves:
+            from openrse.reproductions.recrsi import validate_config
+            validate_config(config)
         if (config.probe_selection == "implementation" and "select_proposal.probe_screening" in leaves
                 and scenario.source_mode != "source"):
             raise ValueError("Selecting a measured implementation requires source mode")
@@ -363,10 +366,12 @@ def build_registry() -> MethodRegistry:
     from openrse.proposal.methods import register_methods as register_proposal
     from openrse.execution.methods import register_methods as register_execution
     from openrse.evolution.methods import register_methods as register_evolution
+    from openrse.reproductions import register_methods as register_reproductions
     registry = MethodRegistry()
     register_proposal(registry)
     register_execution(registry)
     register_evolution(registry)
+    register_reproductions(registry)
     return registry
 
 

@@ -1,0 +1,44 @@
+prepare_root: ../..
+proposal_count: 3
+max_execution_attempts: 2
+run_root: ../../runs
+scenario:
+  task_id: hstu-recrsi
+  adapter: hstu
+  goal: Improve HSTU Beauty NDCG@10 by ranking diverse edits after a fixed short training prefix.
+  source_mode: source
+  repository: ../../tasks/hstu/source
+  task_manifest: ../../tasks/hstu/task.json
+  metric: ndcg_at_10
+  direction: max
+  protocol_id: autorse-public-v2-hstu-full
+  command_timeout: 43200
+  editable_paths: [model.py, train.py, model.json]
+  execution:
+    validation_split: probe_select
+    max_optimizer_steps: 26000
+    initialization: fresh
+  probe_execution:
+    max_optimizer_steps: 4000
+  constraints:
+    - Use probe NDCG@10 to select the edit, and the separate select NDCG@10 only for promotion.
+    - Keep the data loading, checkpointing, step caps and scorer fixed.
+    - Train from the shared seed and preserve the full training schedule during the short trial.
+methods:
+  retrieve_knowledge: historical_experience
+  generate_proposals: recrsi_batch
+  select_proposal: recrsi_ranking_trials
+  build_plan: training_plan
+  analyze_result: recrsi_ranking_effect
+  distill_experience: recrsi_trial_memory
+harnesses:
+  build_plan.training_plan: direct_llm
+model:
+  backend: litellm
+  model_name: openai/deepseek-v4.1-flash
+  temperature: 0.5
+  max_tokens: 16384
+  timeout_seconds: 180
+budget:
+  max_rounds: 5
+  wall_time_seconds: 172800

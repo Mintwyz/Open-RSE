@@ -1,11 +1,12 @@
 """Build stage-local public inputs. Formal labels stay in the trusted scorer."""
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
 
 
-def beauty(data, view, training):
+def beauty(data, view, training, partition=None):
     import numpy as np
 
     for name in ("catalog.npy", "metadata.json", "item_popularity.npy"):
@@ -14,7 +15,10 @@ def beauty(data, view, training):
     shutil.copytree(data / history.name, history)
     val = view / "validation"
     val.mkdir()
-    if training:
+    if partition:
+        for name, array in beauty_validation(data, partition).items():
+            np.save(val / name, array if training or name == "user_ids" else np.zeros_like(array))
+    elif training:
         users, offsets, items, times = (
             np.load(history / (key + ".npy"))
             for key in ("user_ids", "offsets", "items", "timestamps")
@@ -48,6 +52,27 @@ def beauty(data, view, training):
         np.save(val / "user_ids", users)
         for key in ("target_items", "target_timestamps"):
             np.save(val / key, np.zeros_like(users))
+
+
+def beauty_validation(data, partition):
+    """Load the fixed held-out rows for a role in the HSTU ranking experiment."""
+    import numpy as np
+
+    if partition not in {"probe", "select"}:
+        raise ValueError(f"Unknown HSTU validation partition: {partition}")
+    directory = data / "validation"
+    users = np.load(directory / "user_ids.npy")
+    buckets = np.fromiter((
+        int.from_bytes(hashlib.blake2b(str(int(user)).encode(), digest_size=8).digest(), "big") % 5
+        for user in users
+    ), dtype=np.int8, count=len(users))
+    keep = buckets < 2 if partition == "probe" else (buckets >= 2) & (buckets < 4)
+    if not keep.any():
+        raise ValueError(f"Empty HSTU {partition} user partition")
+    return {"user_ids": users[keep], **{
+        name: np.load(directory / (name + ".npy"))[keep]
+        for name in ("target_items", "target_timestamps")
+    }}
 
 
 def criteo(data, view, training):
@@ -245,10 +270,11 @@ def kindle(data, view, training):
     np.save(vocab / "src_session_pos_items.npy", pos)
 
 
-def build_view(task, data, view, *, training):
+def build_view(task, data, view, *, training, partition=None):
     view.mkdir()
+    if task == "hstu":
+        return beauty(Path(data), view, training, partition)
     {
-        "hstu": beauty,
         "rankmixer": criteo,
         "wukong": movielens,
         "onetrans": kuaisar,
