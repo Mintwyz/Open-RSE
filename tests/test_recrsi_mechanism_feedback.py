@@ -44,8 +44,15 @@ class MechanismFeedbackTest(TestCase):
         self.run_dir = Path(self.directory.name)
         root = Path(__file__).resolve().parents[1]
         self.config = load_config(root / "configs/tasks/hstu_recrsi.yaml")
-        # Only the history provider runs in this fixture. The normal config also diagnoses the task.
+        # Exercise the first delivery of mechanism feedback independently of Research Line.
         self.config.methods.retrieve_knowledge = ["historical_experience"]
+        self.config.methods.generate_proposals = "evidence_reasoning"
+        self.config.methods.select_proposal = "default"
+        self.config.methods.build_plan = "model_plan"
+        self.config.harnesses = {
+            "generate_proposals.evidence_reasoning": "direct_llm",
+            "distill_experience.mechanism_feedback": "direct_llm",
+        }
         self.store = RunStore(self.run_dir)
         self.addCleanup(self.store.close)
         self.reasoner = RecordingReasoner()

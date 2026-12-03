@@ -58,6 +58,34 @@ def _copy_capabilities(store, parent, stage, dest):
     return copied, hashes
 
 
+def _research_line_snapshot(store, config):
+    if config.methods.generate_proposals != "research_line":
+        return None, None
+    from openrse.proposal.methods.mechanism_space import MechanismSpace, catalog_key
+    from openrse.proposal.methods.research_line import recorded_role
+
+    digest = source_digest(config.scenario.repository)
+    key = catalog_key(config.scenario.task_id, digest)
+    raw = store.get(key)
+    if raw is None:
+        return None, None
+    if MechanismSpace.model_validate(raw).source_sha256 != digest:
+        raise ValueError("The inherited MechSpace does not match the prepared source.")
+    inherited = (store.get("continuation") or {}).get("research_line", {})
+    if inherited and (inherited["catalog_key"], inherited["catalog_sha256"]) != (key, _digest(raw)):
+        raise ValueError("The parent MechSpace no longer matches its inherited catalog.")
+    history = list(inherited.get("role_history", []))
+    for number in range(1, config.budget.max_rounds + 1):
+        round_id = f"{number:03d}"
+        if not store.get(f"round:{round_id}:complete"):
+            break
+        role = recorded_role(store, round_id)
+        if role is None:
+            raise ValueError("A completed Research Line round is missing its selected role.")
+        history.append(role)
+    return {"catalog_key": key, "catalog_sha256": _digest(raw), "role_history": history}, raw
+
+
 def prepare_continuation(parent, destination, budget_updates):
     parent, dest = Path(parent).resolve(), Path(destination).resolve()
     if dest == parent or parent in dest.parents or dest in parent.parents:
@@ -91,6 +119,7 @@ def prepare_continuation(parent, destination, budget_updates):
         adapter = get_adapter(config.scenario.adapter)
         if adapter.inspect(config.scenario).get("ready") is False:
             raise ValueError("Parent task protocol is unavailable")
+        research_line, research_catalog = _research_line_snapshot(old, config)
         config.budget = BudgetConfig.model_validate(config.budget.model_dump() | budget_updates)
         final = parent / "final"
         strict_files(final)
@@ -146,6 +175,8 @@ def prepare_continuation(parent, destination, budget_updates):
                 "capability_hashes": hashes, "capability_versions": {k: _digest(v) for k,v in capabilities.items()},
                 "parent_runtime": old.get("runtime_manifest"), "images": old.get("isolation_images"),
                 "executor": config.scenario.executor, "local_runtime": old.get("local_runtime")}
+            if research_line is not None:
+                lineage["research_line"] = research_line
             lineage["measurement_origin"] = (parents.get("measurement_origin")
                 if parents and winner.experiment_id == "baseline" else None) or {
                     "run": str(parent), "experiment": winner.experiment_id,
@@ -163,6 +194,8 @@ def prepare_continuation(parent, destination, budget_updates):
                 new.set("run_mode", "research")
                 new.set("status", "initialized")
                 new.set("continuation", lineage)
+                if research_line is not None:
+                    new.set(research_line["catalog_key"], research_catalog)
                 if lineage["images"]:
                     new.set("isolation_images", lineage["images"])
                 if lineage["local_runtime"]:
@@ -205,6 +238,9 @@ def inherited_baseline(store, config):
             or lineage.get("images") != store.get("isolation_images")
             or lineage.get("local_runtime") != store.get("local_runtime")):
         raise ValueError("Inherited measurement execution environment changed")
+    research_line = lineage.get("research_line")
+    if research_line and _digest(store.get(research_line["catalog_key"])) != research_line["catalog_sha256"]:
+        raise ValueError("The inherited MechSpace changed.")
     baseline = ExperimentResult.model_validate(raw)
     if (source_digest(baseline.artifacts.workspace) != baseline.code_version or
             any(file_digest(path) != baseline.artifacts.hashes[key] for key, path in baseline.artifacts.files.items()) or

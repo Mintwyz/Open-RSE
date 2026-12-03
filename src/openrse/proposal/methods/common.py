@@ -6,6 +6,18 @@ def active_rule_content(services, ctx):
     from openrse.evolution.policy import active_rules, record_use
     rules = active_rules(services, ctx)
     record_use(services, ctx, rules, "reasoning_context", delivery="full_rule_content")
+    orchestration = ctx.capabilities.get("dualevolve_orchestration")
+    if orchestration:
+        import json
+
+        report = json.loads(orchestration.artifacts["report"].read_bytes())
+        if report["protocol"] == ctx.scenario.protocol_id and report["rules"]:
+            guidance = report["rules"]
+            services.store.add_event("dualevolve_rules_used", {
+                "round_id": ctx.round_id, "version": orchestration.version,
+                "rule_ids": [rule["id"] for rule in guidance],
+            })
+            rules = [*rules, *guidance]
     return rules
 
 

@@ -20,9 +20,13 @@ class ModelPlanBuilder(ActionMethod):
         return scoped_plan(self.services, request, "model")
 
 
-def scoped_plan(services, request, domain):
+def scoped_plan(services, request, domain, *, mechanism=None):
     return finish_plan(services, request, complete(services.reasoner, "build_plan", {
         "round_id":request.ctx.round_id, "planning_domain":domain,
+        **({"frozen_mechanism": mechanism, "mechanism_instructions":
+            "Implement the supplied program verbatim. Preserve the fixed training and evaluation controls. "
+            "Describe the exact executable intent and mechanism checks using the permitted observation inputs. "
+            "Leave execution overrides and changes empty."} if mechanism else {}),
         "goal": request.ctx.scenario.goal, "source_mode": request.ctx.scenario.source_mode,
         "previous_trial": request.ctx.previous_trial.model_dump(mode="json") if request.ctx.previous_trial else None,
         "proposal":request.proposal.model_dump(mode="json"),
@@ -35,9 +39,11 @@ def scoped_plan(services, request, domain):
             "State a falsifiable hypothesis, control, concrete implementation and executable observations. "
             "Observation expectations must describe the intended behavior before implementation, not merely check that files changed. "
             "Use the supplied execution limits; do not change the evaluator or protected data.",
-        "checks_required": ("features derived from allowed training inputs; same transform and schema at inference; "
-                            "evidence the feature reaches the model" if domain == "feature"
-                            else "tensor dimensions, actual forward/gradient participation, checkpoint round trip")},
+        "checks_required": {
+            "feature": "features derived from allowed training inputs; same transform and schema at inference; "
+                       "evidence the feature reaches the model",
+            "recrsi_mechanism": "the promised runtime effect on each selected axis against a matched reference",
+        }.get(domain, "tensor dimensions, actual forward/gradient participation, checkpoint round trip")},
         requested_plan(services, request), PlanDetails))
 
 
@@ -71,7 +77,8 @@ def requested_plan(services, request):
         parameter_validator=partial(validate_parameters, request.ctx.scenario) if callable(validate_parameters) else None,
         execution_controls=controls,
         execution_validator=partial(resolver, request.ctx.scenario, request.kind) if callable(resolver) else None,
-        frozen_observations=frozen)
+        frozen_observations=frozen,
+        fixed_source_execution=services.config.methods.build_plan == "mechanism_plan")
 
 
 def planning_execution_context(services, request):
@@ -300,6 +307,9 @@ def planning_requirements(method):
         "model_plan": (
             "Change model structure or computation; explain dimensions, forward/gradient participation "
             "and checkpoint round trip.", {}),
+        "mechanism_plan": (
+            "Implement the selected RecRSI program on its frozen construction reference, using its allowed anchors "
+            "and parameters. Observe the promised runtime effect under the fixed training and scoring protocol.", {}),
         "training_plan": (
             "Change optimization, loss, sampling or training controls; show actual runtime consumption "
             "under the supplied budget, not merely a configuration edit.", {}),

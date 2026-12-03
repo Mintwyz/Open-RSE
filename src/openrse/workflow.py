@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Callable
-from openrse.runtime.llm import ApiRequestError
+from openrse.runtime.llm import ApiRequestError, is_transient_provider_diagnostic
 from openrse.runtime.submission import DelegatedTaskError
 import re
 import sys
@@ -25,22 +25,25 @@ def _transient_diagnostic(value):
     """Recognize transport failures even when a child's final status is a call limit."""
     if not isinstance(value, dict):
         return False
-    if (value.get("http_status") in {408, 500, 502, 503, 504}
-            or value.get("category") in {"connection", "timeout"}):
+    if is_transient_provider_diagnostic(value):
         return True
     return any(_transient_diagnostic(value.get(key)) for key in (
         "api_diagnostic", "agent_diagnostic", "interruption_diagnostic", "handoff",
         "reasoning_handoff", "diagnosis", "last_provider_error"))
 
 
-def _run_action(store, round_id, name, action):
+def _run_action(store, round_id, name, action, scope_id):
     for attempt in range(3):
         try:
             return action()
         except Exception as exc:
             diagnostic = getattr(exc, "diagnostic", {})
             retryable = (name in RETRYABLE_RESEARCH_STEPS and _transient_diagnostic(diagnostic))
-            retryable = retryable or (name == "run_training" and getattr(exc, "resumable_check", False))
+            if getattr(exc, "resumable_check", False):
+                retryable = retryable or name == "run_training" or (
+                    name == "implement_and_check"
+                    and store.get(f"implementation_checkpoint:{scope_id or round_id}") is not None
+                )
             if not retryable or attempt == 2:
                 raise
             # Providers remain charged to the original ledger. Training reentry
@@ -91,16 +94,21 @@ def step(store, round_id: str, name: str, action: Callable, *, method: dict | No
         # Only this implementation writes interrupted for a nonterminal training
         # interruption. The durable command receipt below still owns reattachment.
         resumable_checks = name == "run_training" and saved["status"] == "interrupted"
+        resumable_implementation = (
+            name == "implement_and_check" and saved["status"] in {"failed", "interrupted"}
+            and saved.get("interruption_diagnostic") is not None
+            and store.get(f"implementation_checkpoint:{scope_id or round_id}") is not None
+        )
         resumable_reasoning = name in RETRYABLE_RESEARCH_STEPS and _transient_diagnostic(saved)
         resumable_command = ((saved["status"] == "running" or resumable_checks) and command_dir
                              and (experiment_dir / command_dir / "receipt.json").is_file())
-        if not resumable_reasoning and not resumable_command:
+        if not (resumable_reasoning or resumable_command or resumable_implementation):
             raise InterruptedStepError(f"Step {round_id}/{name} is {saved['status']}; inspect the run before retrying.")
     store.checkpoint(key, {"status": "running", "method": method}, round_id, name, details)
     started = time.monotonic()
     emit_progress(round_id, name, "running")
     try:
-        value = json_data(_run_action(store, round_id, name, action))
+        value = json_data(_run_action(store, round_id, name, action, scope_id))
         store.checkpoint(key, {"status": "success", "output": value, "method": method}, round_id, name, details)
         emit_progress(round_id, name, "success", time.monotonic() - started)
         return value
@@ -115,6 +123,10 @@ def step(store, round_id: str, name: str, action: Callable, *, method: dict | No
             failure["interruption_diagnostic"] = getattr(exc, "diagnostic", {})
         resumable = (name == "run_training" and
                      (isinstance(exc, KeyboardInterrupt) or getattr(exc, "resumable_check", False)))
+        resumable = resumable or (
+            name == "implement_and_check" and getattr(exc, "resumable_check", False)
+            and store.get(f"implementation_checkpoint:{scope_id or round_id}") is not None
+        )
         resumable = resumable or (name in RETRYABLE_RESEARCH_STEPS and _transient_diagnostic(failure))
         status = "interrupted" if resumable else "failed"
         store.checkpoint(key, {"status": status, "method": method, **failure}, round_id, name, details | failure)

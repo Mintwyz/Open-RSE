@@ -41,6 +41,8 @@ def method_support(scenario, step, method):
     fixed = (scenario.training_mode == "fixed_checkpoint" or
              scenario.training_mode == "task_default" and
              getattr(adapter, "default_training_mode", "retrain") == "fixed_checkpoint")
+    if (step, method) in _RECRSI_METHODS:
+        return source and not fixed and scenario.adapter == "hstu"
     if step == "build_plan":
         if method == "decoding_plan":
             return fixed
@@ -58,6 +60,14 @@ def method_support(scenario, step, method):
     return hook is None or source or callable(getattr(adapter, hook, None))
 
 
+_RECRSI_METHODS = {
+    ("retrieve_knowledge", "mech_space"),
+    ("generate_proposals", "research_line"),
+    ("select_proposal", "role_coverage"),
+    ("build_plan", "mechanism_plan"),
+}
+
+
 def validate_task_selection(config, leaves):
     scenario = config.scenario
     adapter = _adapter_for_capabilities(scenario.adapter)
@@ -69,6 +79,30 @@ def validate_task_selection(config, leaves):
         step, method = leaf.split(".", 1)
         if not method_support(scenario, step, method):
             raise ValueError(f"{method} is unsupported by adapter {scenario.adapter} under the selected protocol")
+    if "generate_proposals.research_line" in leaves:
+        if not {f"{step}.{name}" for step, name in _RECRSI_METHODS} <= leaves:
+            raise ValueError("Research Line requires mech_space, role_coverage and mechanism_plan.")
+        from openrse.proposal.methods.research_line import ROLE_INSTRUCTIONS
+
+        if config.proposal_count != len(ROLE_INSTRUCTIONS):
+            raise ValueError("Research Line requires one proposal slot for each of its four roles.")
+    elif leaves.intersection({"select_proposal.role_coverage", "build_plan.mechanism_plan"}):
+        raise ValueError("Role coverage and mechanism planning require Research Line hypotheses.")
+    uses_dualevolve = "apply_update.dualevolve_orchestration" in leaves
+    if uses_dualevolve != (config.dualevolve is not None):
+        raise ValueError("DualEvolve lineage and its orchestration updater must be configured together.")
+    if uses_dualevolve:
+        if scenario.source_mode != "source" or not {"select_proposal.probe_screening", "apply_update.context_memory"} <= leaves:
+            raise ValueError("DualEvolve requires source mode, probe screening and context memory.")
+        if config.probe_selection != "implementation":
+            raise ValueError("DualEvolve requires the low-budget winner's exact source for high-budget training.")
+        if config.budget.max_rounds % len(config.dualevolve.beam_widths):
+            raise ValueError("DualEvolve requires a complete beam schedule in each outer round.")
+        controls = ("max_optimizer_steps", "max_epochs")
+        if not any(getattr(scenario.execution, key) is not None and
+                   getattr(scenario.probe_execution, key) is not None and
+                   getattr(scenario.execution, key) > getattr(scenario.probe_execution, key) for key in controls):
+            raise ValueError("DualEvolve needs a fixed probe budget below the formal training budget.")
     if not leaves.intersection({"generate_proposals.explicit_search", "generate_proposals.learned_generation"}):
         return
     if scenario.interventions:

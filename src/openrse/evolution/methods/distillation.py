@@ -112,6 +112,12 @@ class MechanismFeedbackDistiller:
             "analysis_summary": result.analysis.summary if result.analysis else None,
             "check_summary": research_check_summary(result),
         }
+        from openrse.proposal.methods.research_line import selected_mechanism
+        candidate = selected_mechanism(self.store, plan)
+        if candidate:
+            record["research_role"] = candidate.role
+            record["mechanism_program"] = candidate.hypothesis.program.model_dump(mode="json")
+            record["catalog_source_sha256"] = candidate.catalog_source_sha256
         if result.status == "failed" and not result.artifacts.workspace.is_dir():
             # Qualification can end before there is candidate source for the reasoning harness.
             follow_up = MechanismFollowUp(

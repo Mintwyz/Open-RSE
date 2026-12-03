@@ -25,6 +25,8 @@ from openrse.evolution.methods.updates import (
     combine_updates,
 )
 
+from openrse.evolution.methods.dualevolve import DualEvolveOrchestration
+
 # Compatibility aliases name the same explicit composition or individual method.
 ResultAndProcessEvidence = DefaultEvidenceComposition
 ReflectiveMemoryDistiller = ReflectiveSummaryDistiller
@@ -83,6 +85,10 @@ def register_methods(registry: MethodRegistry) -> None:
     registry.register(
         "apply_update", "research_model", ResearchModelUpdater, version="2",
         description="Proposal-feature ridge training with online exploratory bootstrap and optional independent-run validation.",
+    )
+    registry.register(
+        "apply_update", "dualevolve_orchestration", DualEvolveOrchestration,
+        description="Grade research conduct and update harness or skill guidance using delayed Thompson sampling.",
     )
     registry.register_alias(
         "apply_update", "default", "context_memory", version="2",

@@ -128,23 +128,44 @@ class ResearchOrchestrator:
                     raise RuntimeError("Baseline failed; inspect run records before starting research.")
                 store.update_champion(baseline.model_dump(mode="json"), self.config.scenario.direction,
                                       self.config.scenario.metric, self.config.scenario.protocol_id)
+                lineage = None
+                if self.config.dualevolve and not baseline_only:
+                    from openrse.dualevolve import DualEvolveLineage
+
+                    lineage = DualEvolveLineage(self.config, store)
                 for number in range(1, (0 if baseline_only else self.config.budget.max_rounds) + 1):
                     round_id = f"{number:03d}"
                     if store.get(f"round:{round_id}:complete"):
+                        if lineage and store.get("dualevolve:stopped_after") == number:
+                            reason = "dualevolve_stagnation"
+                            break
                         continue
                     ledger.check()
                     ctx = self._context(store, round_id)
+                    count, guidance = None, None
+                    if lineage:
+                        ctx, guidance = lineage.context(ctx, number)
+                        count = self.config.dualevolve.beam_widths[lineage.position(number)[1]]
                     store.put_once(f"round:{round_id}:context", ctx.model_dump(mode="json"))
                     # Reload the exact original context if resuming mid-round.
                     ctx = ResearchContext.model_validate(store.get(f"round:{round_id}:context"))
-                    result = self._research_trial(store, ledger, proposal, execution, ctx)
+                    if lineage:
+                        result = self._research_trial(store, ledger, proposal, execution, ctx,
+                                                      count=count, guidance=guidance)
+                    else:
+                        result = self._research_trial(store, ledger, proposal, execution, ctx)
                     if result is None:
-                        reason = "no_viable_proposal"
-                        break
+                        if lineage is None:
+                            reason = "no_viable_proposal"
+                            break
+                        result = lineage.empty_result(ctx)
                     if self.config.scenario.source_mode == "source" and result.disposition == "framework_error":
                         reason = "framework_error"
                         break
-                    if result.kind != "probe":
+                    boundary = None
+                    if lineage:
+                        boundary = lineage.record(ctx, result, number)
+                    elif result.kind != "probe":
                         store.update_champion(result.model_dump(mode="json"), self.config.scenario.direction,
                                               self.config.scenario.metric, self.config.scenario.protocol_id)
                     try:
@@ -155,7 +176,14 @@ class ResearchOrchestrator:
                         store.set(f"round:{round_id}:evolution_error", type(exc).__name__)
                         reason = "evolution_failed"
                         break
+                    if boundary:
+                        limit = self.config.dualevolve.stop_after_nonpromoting
+                        if limit is not None and boundary["nonpromoting"] >= limit:
+                            store.set("dualevolve:stopped_after", number)
                     store.set(f"round:{round_id}:complete", True)
+                    if lineage and store.get("dualevolve:stopped_after") == number:
+                        reason = "dualevolve_stagnation"
+                        break
                 else:
                     reason = "baseline_only" if baseline_only else "max_rounds"
             except InvalidPlanOutput as exc:
@@ -177,7 +205,7 @@ class ResearchOrchestrator:
                 store.set("status", "interrupted" if isinstance(exc, KeyboardInterrupt) or getattr(exc, "resumable_check", False) else "failed")
                 store.add_event("controller_error", {"error_type": type(exc).__name__})
                 raise
-            if (not baseline_only and reason == "max_rounds" and hasattr(adapter, "holdout_command")
+            if (not baseline_only and reason in {"max_rounds", "dualevolve_stagnation"} and hasattr(adapter, "holdout_command")
                     and not store.get("holdout")):
                 winner = ExperimentResult.model_validate(store.get("champion"))
                 holdout = self.run_dir / "holdout"
@@ -196,7 +224,7 @@ class ResearchOrchestrator:
         store.finish_run(summary)
         return summary
 
-    def _research_trial(self, store, ledger, proposal, execution, ctx):
+    def _research_trial(self, store, ledger, proposal, execution, ctx, *, count=None, guidance=None):
         round_key = f"round:{ctx.round_id}"
         active = store.get(f"{round_key}:active_plan")
         if active:
@@ -219,7 +247,10 @@ class ResearchOrchestrator:
             blocked = store.get(blocked_key)
             if blocked is None:
                 try:
-                    plan = proposal.run(ctx)
+                    if count is None and guidance is None:
+                        plan = proposal.run(ctx)
+                    else:
+                        plan = proposal.run(ctx, count=count, guidance=guidance)
                 except ProbeSelectionError as exc:
                     blocked = {"reason": str(exc), "evidence": exc.evidence}
                     store.set(blocked_key, blocked)

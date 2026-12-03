@@ -57,18 +57,26 @@ class ProposalModule:
                    method=identity, scope_id=f"{request.ctx.round_id}:plan_action_repair")
         return validate(PlanDetails.model_validate(raw))
 
-    def run(self, ctx: ResearchContext) -> ExperimentPlan:
+    def run(self, ctx: ResearchContext, *, count=None, guidance=None) -> ExperimentPlan:
         if ctx.plan_revision or ctx.revision_of or ctx.revision_reason:
             raise ValueError("A new proposal requires a new research round.")
         scope = self.resolve_scope.run(ScopeInput(ctx))
+        if guidance:
+            scope = scope.model_copy(update={"constraints": [*scope.constraints, guidance]})
         knowledge = self.retrieve_knowledge.run(KnowledgeInput(ctx, scope))
         proposals = self.generate_proposals.run(GenerateInput(
-            ctx, scope, knowledge, self.services.config.proposal_count,
+            ctx, scope, knowledge, self.services.config.proposal_count if count is None else count,
         ))
         selection = self.select_proposal.run(SelectInput(ctx, proposals, knowledge))
         proposal = next(candidate for candidate in proposals.proposals if candidate.proposal_id == selection.proposal_id)
         request = PlanInput(ctx, proposal, scope, knowledge, selection)
         details = self.build_plan.run(request)
+        if self.services.config.dualevolve:
+            formal = ctx.scenario.execution
+            fixed_fields = ("max_optimizer_steps", "max_epochs", "max_evaluation_users",
+                            "training_user_limit", "initialization", "timeout_seconds")
+            controls = {field: getattr(formal, field) for field in fixed_fields}
+            details = details.model_copy(update={"execution": details.execution.model_copy(update=controls)})
         if proposal.action and ctx.scenario.source_mode != "source":
             normalize = getattr(self.services.adapter, "normalize_action", None)
             if ctx.scenario.source_mode != "source" and normalize and details.changes:

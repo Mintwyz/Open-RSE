@@ -4,10 +4,17 @@ from openrse.execution.interfaces import ImplementationInput
 from openrse.execution.interfaces import CandidateFailure
 from openrse.execution.interfaces import execution_plan_context
 from openrse.methods import MethodServices
+from openrse.runtime.budget import call_context
 from openrse.runtime.research_context import execution_context
 from openrse.runtime.submission import DelegatedTaskError
 from openrse.runtime.workspace import source_digest, clean_python_bytecode
 from openrse.execution.methods.common import agent_limits, command_failure, safe_diagnostic, task_context
+
+
+def _finish_source_intent(services, request, result):
+    from openrse.execution.checks import verify_research
+
+    return result.model_copy(update={"intent_checks": verify_research(services, request, "intent")})
 
 
 class ImplementAndCheckMethod:
@@ -16,6 +23,20 @@ class ImplementAndCheckMethod:
 
     def __call__(self, request: ImplementationInput) -> ImplementationResult:
         services, ctx, plan = self.services, request.ctx, request.plan
+        scope = call_context.get().get("scope")
+        checkpoint_key = f"implementation_checkpoint:{scope}" if scope else None
+        needs_intent = ctx.scenario.source_mode == "source" and any(
+            observation.kind == "intent" for observation in plan.details.observations)
+        binding = {"workspace": str(request.workspace.resolve()), "experiment_id": plan.experiment_id}
+        saved = services.store.get(checkpoint_key) if needs_intent and checkpoint_key else None
+        if saved is not None:
+            from openrse.workflow import InterruptedStepError
+            result = ImplementationResult.model_validate(saved["output"])
+            if (saved["binding"] != binding or not result.checks_passed
+                    or result.code_version != source_digest(request.workspace)):
+                raise InterruptedStepError("Previously checked implementation changed before intent could resume.")
+            return _finish_source_intent(services, request, result)
+
         attempts = 1 if plan.kind == "baseline" or ctx.scenario.source_mode == "source" else services.config.max_execution_attempts
         last_failure = None
         feedback = request.retry_feedback
@@ -50,6 +71,15 @@ class ImplementAndCheckMethod:
                         services.store.add_event("generated_bytecode_cleaned", {
                             "experiment_id": plan.experiment_id, "files": generated})
                     services.adapter.validate_changes(parent, request.workspace)
+                    if services.config.methods.build_plan == "mechanism_plan":
+                        from openrse.proposal.methods.research_line import (
+                            selected_mechanism, validate_mechanism_implementation,
+                        )
+                        candidate = selected_mechanism(services.store, plan)
+                        if candidate is None and plan.kind == "formal":
+                            raise ValueError("The formal RecRSI plan is missing its frozen program.")
+                        if candidate:
+                            validate_mechanism_implementation(candidate, parent, request.workspace)
                 except (ValueError, FileNotFoundError) as exc:
                     raise CandidateFailure({"message": str(exc)}) from exc
             check = services.jobs.run(services.adapter.checks_command(ctx.scenario, request.workspace),
@@ -57,9 +87,11 @@ class ImplementAndCheckMethod:
             if check.returncode == 0 and not check.timed_out:
                 result = ImplementationResult(checks_passed=True, check_log=str(check.log_path),
                     code_version=source_digest(request.workspace), attempts=attempt + 1)
-                if ctx.scenario.source_mode == "source" and any(o.kind == "intent" for o in plan.details.observations):
-                    from openrse.execution.checks import verify_research
-                    result = result.model_copy(update={"intent_checks": verify_research(services, request, "intent")})
+                if needs_intent:
+                    if checkpoint_key:
+                        services.store.put_once(checkpoint_key, {
+                            "binding": binding, "output": result.model_dump(mode="json")})
+                    result = _finish_source_intent(services, request, result)
                 return result
             feedback = safe_diagnostic(services, command_failure(CandidateFailure, "checks", check).diagnostic)
         if last_failure is not None:

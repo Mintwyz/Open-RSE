@@ -188,6 +188,24 @@ class TaskAcceptanceConfig(Contract):
         return methods
 
 
+class DualEvolveConfig(Contract):
+    beam_widths: list[int] = Field(min_length=1, max_length=8)
+    noise_floor: float = Field(ge=0)
+    refinement_margin: float = Field(ge=0)
+    cost_coefficient: float = Field(default=0.5, ge=0)
+    backtrack_after: int = Field(default=1, ge=1)
+    rotate_start_every: int = Field(default=2, ge=1)
+    stop_after_nonpromoting: int | None = Field(default=2, ge=1)
+    grading_repetitions: int = Field(default=3, ge=1, le=5)
+
+    @field_validator("beam_widths")
+    @classmethod
+    def valid_widths(cls, widths):
+        if any(not 1 <= width <= 10 for width in widths):
+            raise ValueError("DualEvolve beam widths must be between 1 and 10")
+        return widths
+
+
 class AppConfig(Contract):
     scenario: ScenarioSpec
     model: ModelConfig = Field(default_factory=ModelConfig)
@@ -195,6 +213,7 @@ class AppConfig(Contract):
     harnesses: dict[str, str] = Field(default_factory=dict)
     methods: MethodsConfig = Field(default_factory=MethodsConfig)
     acceptance: TaskAcceptanceConfig | None = None
+    dualevolve: DualEvolveConfig | None = None
     run_root: Path = Path("runs")
     prepare_root: Path | None = None
     research_checkpoint: Path | None = None
