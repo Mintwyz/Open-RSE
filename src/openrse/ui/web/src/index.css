@@ -1,93 +1,134 @@
 @import "tailwindcss" source("./");
 
 :root {
-  /* Refined Archival Ivory-Paper + Botanical Spruce Precision Instrument */
-  --bg-canvas: #f6f7f4;
-  --bg-surface: #ffffff;
-  --bg-subtle: #fafbf8;
-  --bg-hover: #edf2ee;
-  --border-hairline: #e2e6e1;
-  --border-strong: #c7d1ca;
+  color-scheme: light;
+  /* Luminous Alabaster-Pearl + Frosted Glass + Obsidian Ink */
+  --bg-canvas: #f3f5f8;
+  --bg-surface: rgba(255, 255, 255, 0.84);
+  --bg-surface-solid: #ffffff;
+  --bg-subtle: rgba(248, 249, 252, 0.72);
+  --bg-sidebar: rgba(245, 247, 250, 0.68);
+  --bg-hover: rgba(17, 24, 39, 0.048);
+  --border-hairline: rgba(17, 24, 39, 0.085);
+  --border-strong: rgba(17, 24, 39, 0.16);
 
-  --ink-primary: #10231f;
-  --ink-secondary: #3c524b;
-  --ink-muted: #647972;
+  --ink-primary: #111318;
+  --ink-secondary: #434957;
+  --ink-muted: #767e8f;
 
-  --accent: #0f5c48;
-  --accent-hover: #0a4636;
-  --accent-soft: #eaf5f0;
-  --accent-border: #b2d7c8;
-  --accent-ring: rgba(15, 92, 72, 0.16);
+  --accent: #14171f;
+  --accent-hover: #262b38;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(20, 23, 31, 0.065);
+  --accent-border: rgba(20, 23, 31, 0.16);
+  --accent-ring: rgba(20, 23, 31, 0.14);
 
-  --status-running-fg: #9a550c;
-  --status-running-bg: #fff8e6;
-  --status-running-border: #f3d69b;
-  --status-running-dot: #d97b14;
+  /* Crisp jewel-toned editorial status pills */
+  --status-running-fg: #b45d09;
+  --status-running-bg: rgba(245, 158, 11, 0.11);
+  --status-running-border: rgba(245, 158, 11, 0.28);
+  --status-running-dot: #e08612;
 
-  --status-success-fg: #0f5c48;
-  --status-success-bg: #eaf5f0;
-  --status-success-border: #b2d7c8;
-  --status-success-dot: #137a60;
+  --status-success-fg: #0e7459;
+  --status-success-bg: rgba(16, 185, 129, 0.1);
+  --status-success-border: rgba(16, 185, 129, 0.26);
+  --status-success-dot: #10a37f;
 
-  --status-error-fg: #a82c21;
-  --status-error-bg: #fef1ef;
-  --status-error-border: #f3c6bf;
-  --status-error-dot: #cc3c2e;
+  --status-error-fg: #c2332a;
+  --status-error-bg: rgba(239, 68, 68, 0.09);
+  --status-error-border: rgba(239, 68, 68, 0.25);
+  --status-error-dot: #dc3f35;
 
-  --status-muted-fg: #546962;
-  --status-muted-bg: #eff2ef;
-  --status-muted-border: #d7dfda;
-  --status-muted-dot: #a9b8b1;
+  --status-muted-fg: #606878;
+  --status-muted-bg: rgba(100, 116, 139, 0.09);
+  --status-muted-border: rgba(100, 116, 139, 0.2);
+  --status-muted-dot: #9aa3b2;
 
-  --shadow-card: 0 1px 2px rgba(16, 35, 31, 0.04), 0 0 0 1px rgba(16, 35, 31, 0.015);
+  --ambient-bg:
+    radial-gradient(60% 48% at 10% 0%, rgba(224, 86, 46, 0.065) 0%, transparent 68%),
+    radial-gradient(55% 46% at 92% 100%, rgba(16, 163, 127, 0.055) 0%, transparent 70%),
+    linear-gradient(180deg, #f6f7fa 0%, #eff2f6 100%);
+
+  --shadow-card:
+    0 6px 24px -8px rgba(15, 23, 42, 0.07),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-card-hover:
+    0 12px 32px -10px rgba(15, 23, 42, 0.11),
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-display: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .dark {
-  --bg-canvas: #0d1311;
-  --bg-surface: #131b18;
-  --bg-subtle: #101715;
-  --bg-hover: #1a2420;
-  --border-hairline: #212e29;
-  --border-strong: #32443d;
+  color-scheme: dark;
+  /* Velvet Midnight Obsidian + Smoked Glass + Luminous Alabaster Ink */
+  --bg-canvas: #0b0d11;
+  --bg-surface: rgba(22, 25, 32, 0.74);
+  --bg-surface-solid: #161920;
+  --bg-subtle: rgba(18, 21, 27, 0.68);
+  --bg-sidebar: rgba(14, 16, 21, 0.64);
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-  --ink-primary: #ecf2ef;
-  --ink-secondary: #a8bbb3;
-  --ink-muted: #768c83;
+  --ink-primary: #f1f3f8;
+  --ink-secondary: #a8b0c0;
+  --ink-muted: #727b8d;
 
-  --accent: #36be96;
-  --accent-hover: #47d1a8;
-  --accent-soft: rgba(54, 190, 150, 0.13);
-  --accent-border: rgba(54, 190, 150, 0.34);
-  --accent-ring: rgba(54, 190, 150, 0.22);
+  --accent: #f1f3f8;
+  --accent-hover: #ffffff;
+  --accent-fg: #0e1015;
+  --accent-soft: rgba(241, 243, 248, 0.1);
+  --accent-border: rgba(241, 243, 248, 0.22);
+  --accent-ring: rgba(241, 243, 248, 0.2);
 
-  --status-running-fg: #f6bd59;
-  --status-running-bg: rgba(246, 189, 89, 0.12);
-  --status-running-border: rgba(246, 189, 89, 0.34);
-  --status-running-dot: #f6bd59;
+  --status-running-fg: #fbbf49;
+  --status-running-bg: rgba(251, 191, 73, 0.12);
+  --status-running-border: rgba(251, 191, 73, 0.28);
+  --status-running-dot: #fbbf49;
 
-  --status-success-fg: #3ec99f;
-  --status-success-bg: rgba(62, 201, 159, 0.12);
-  --status-success-border: rgba(62, 201, 159, 0.34);
-  --status-success-dot: #3ec99f;
+  --status-success-fg: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.12);
+  --status-success-border: rgba(52, 211, 153, 0.28);
+  --status-success-dot: #34d399;
 
-  --status-error-fg: #f38074;
-  --status-error-bg: rgba(243, 128, 116, 0.12);
-  --status-error-border: rgba(243, 128, 116, 0.34);
-  --status-error-dot: #f38074;
+  --status-error-fg: #f87171;
+  --status-error-bg: rgba(248, 113, 113, 0.12);
+  --status-error-border: rgba(248, 113, 113, 0.28);
+  --status-error-dot: #f87171;
 
-  --status-muted-fg: #90a59c;
-  --status-muted-bg: rgba(144, 165, 156, 0.1);
-  --status-muted-border: #27352f;
-  --status-muted-dot: #51655d;
+  --status-muted-fg: #949eb0;
+  --status-muted-bg: rgba(148, 158, 176, 0.1);
+  --status-muted-border: rgba(148, 158, 176, 0.2);
+  --status-muted-dot: #5b6475;
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --ambient-bg:
+    radial-gradient(58% 46% at 14% 0%, rgba(249, 104, 70, 0.085) 0%, transparent 65%),
+    radial-gradient(52% 46% at 88% 100%, rgba(46, 196, 152, 0.07) 0%, transparent 68%),
+    linear-gradient(180deg, #0d1016 0%, #090b0f 100%);
+
+  --shadow-card:
+    0 10px 30px -10px rgba(0, 0, 0, 0.52),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --shadow-card-hover:
+    0 16px 38px -10px rgba(0, 0, 0, 0.65),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Guarantee readable native <select> popup menus across Windows/macOS in both light & dark modes */
+select option {
+  background-color: var(--bg-surface-solid);
+  color: var(--ink-primary);
 }
 
 html,
@@ -96,6 +137,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  background: var(--ambient-bg);
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
@@ -120,10 +162,41 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* Frosted floating card */
 .surface-card {
   background-color: var(--bg-surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-card);
+  transition: box-shadow 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
+}
+
+.surface-card-float:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* Solid elevated modal / drawer / floating tooltip surface (zero bleed-through in dark mode) */
+.modal-surface {
+  background-color: var(--bg-surface-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 24px 64px -12px rgba(0, 0, 0, 0.28),
+    0 4px 16px -2px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Frosted translucent topbar / sidebars */
+.glass-bar {
+  background-color: var(--bg-surface);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+}
+
+.glass-rail {
+  background-color: var(--bg-sidebar);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 /* Precision hairline scrollbar */
@@ -144,13 +217,13 @@ body,
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(217, 123, 20, 0.44);
+    box-shadow: 0 0 0 0 rgba(224, 134, 18, 0.44);
   }
   70% {
-    box-shadow: 0 0 0 6px rgba(217, 123, 20, 0);
+    box-shadow: 0 0 0 6px rgba(224, 134, 18, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(217, 123, 20, 0);
+    box-shadow: 0 0 0 0 rgba(224, 134, 18, 0);
   }
 }
 

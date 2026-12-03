@@ -8,7 +8,11 @@ import type {
   WorkflowSnapshot,
 } from '../types'
 
-async function requestJson<T>(path: string, body?: unknown): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(
     path,
     body !== undefined
@@ -16,8 +20,9 @@ async function requestJson<T>(path: string, body?: unknown): Promise<T> {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          signal,
         }
-      : undefined,
+      : { signal },
   )
   const payload = await response.json()
   if (!response.ok) {
@@ -30,10 +35,10 @@ export const api = {
   runs: () => requestJson<RunSummary[]>('/api/runs'),
   tasks: () => requestJson<TaskTemplate[]>('/api/tasks'),
   methods: () => requestJson<MethodCatalogItem[]>('/api/methods'),
-  workflow: (run: string, node: string, round: number | null) => {
+  workflow: (run: string, node: string, round: number | null, signal?: AbortSignal) => {
     const q = new URLSearchParams({ run, node })
     if (round !== null) q.set('round', String(round))
-    return requestJson<WorkflowSnapshot>(`/api/workflow?${q.toString()}`)
+    return requestJson<WorkflowSnapshot>(`/api/workflow?${q.toString()}`, undefined, signal)
   },
   artifact: (run: string, file: string) => {
     const q = new URLSearchParams({ run, file })

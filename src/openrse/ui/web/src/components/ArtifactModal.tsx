@@ -55,11 +55,7 @@ export function ArtifactModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl max-h-[88vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden animate-fade-in"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-strong)',
-        }}
+        className="modal-surface w-full max-w-5xl max-h-[88vh] rounded-2xl flex flex-col overflow-hidden animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div
