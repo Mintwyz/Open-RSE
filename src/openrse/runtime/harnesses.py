@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 from openrse.contracts import AgentTask, ReasoningHandoff
-from openrse.runtime.budget import agent_limits, completion_groups
+from openrse.runtime.budget import agent_limits, call_context, completion_groups, is_feedback_method
 from openrse.runtime.research_context import _material, _evidence_views
 from openrse.runtime.submission import DelegatedTaskError
 
@@ -43,16 +43,23 @@ def capability(step, method):
 
 
 class MiniReasoner:
-    def __init__(self, services, request, method):
+    def __init__(self, services, request, method, *, budget_group=None):
         self.services, self.request, self.method = services, request, method
+        self.budget_group = budget_group
 
     def complete(self, task, payload, response_type):
         handoff = ReasoningHandoff.model_validate(payload["_handoff"]) if "_handoff" in payload else None
+        active_step = call_context.get().get("step", "")
+        is_feedback = (
+            self.budget_group == "feedback"
+            or is_feedback_method(active_step, self.method)
+            or self.method in {"hypothesis_analysis", "reflective_summary", "reusable_methods", "segment_diagnostics"}
+        )
         limits = agent_limits(self.services.config, getattr(self.services.runner, "ledger", None),
             pending_groups=completion_groups(
                 self.services.config, self.request,
                 purpose="check" if task.startswith(("resolve_", "repair_")) else
-                    "feedback" if self.method in {"hypothesis_analysis", "reflective_summary", "reusable_methods", "segment_diagnostics"} else "implementation",
+                    "feedback" if is_feedback else "implementation",
                 kind="intent" if "intent" in task else "mechanism"),
             purpose="check" if task.startswith(("resolve_", "repair_")) else self.method,
             call_cap=handoff.exploration_calls + handoff.submission_calls if handoff else None,
@@ -159,18 +166,35 @@ class EvidenceReasoner:
 class HarnessRegistry:
     def __init__(self):
         self.factories = {}
+        self._method_capabilities: dict[tuple[str, str], str] = {}
+        self._budget_groups: dict[tuple[str, str], str | None] = {}
         self.register("direct_llm", "2", "reason", lambda services, request, method:
                       replace(services, reasoner=EvidenceReasoner(services, request)))
         self.register("mini_swe", "2", "code", lambda services, request, method:
-                      replace(services, reasoner=MiniReasoner(services, request, method)))
+                      replace(services, reasoner=MiniReasoner(
+                          services, request, method,
+                          budget_group=self._budget_groups.get((call_context.get().get("step", ""), method)),
+                      )))
         self.register(
             "mini_swe",
             "2",
             "reason",
             lambda services, request, method: replace(
-                services, reasoner=MiniReasoner(services, request, method)
+                services, reasoner=MiniReasoner(
+                    services, request, method,
+                    budget_group=self._budget_groups.get((call_context.get().get("step", ""), method)),
+                )
             ),
         )
+
+    def register_method(self, step: str, method: str, method_capability: str, *, budget_group: str | None = None) -> None:
+        if method_capability not in {"program", "reason", "code"}:
+            raise ValueError(f"Unsupported method capability: {method_capability}")
+        self._method_capabilities[(step, method)] = method_capability
+        self._budget_groups[(step, method)] = budget_group
+
+    def method_capability(self, step: str, method: str) -> str:
+        return self._method_capabilities.get((step, method)) or capability(step, method)
 
     def register(self, name, version, capability, factory):
         key = name, capability
@@ -179,7 +203,8 @@ class HarnessRegistry:
         self.factories[key] = version, factory
 
     def choices(self, step, method):
-        return [name for name, cap in self.factories if cap == capability(step, method)]
+        needed = self.method_capability(step, method)
+        return [name for name, cap in self.factories if cap == needed]
 
     def resolve(self, step, method, overrides, *, default="mini_swe"):
         if step == "analyze_result" and method == "segment_diagnostics":

@@ -194,6 +194,8 @@ class AppConfig(Contract):
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     harnesses: dict[str, str] = Field(default_factory=dict)
     methods: MethodsConfig = Field(default_factory=MethodsConfig)
+    search_policy: str = "default"
+    method_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
     acceptance: TaskAcceptanceConfig | None = None
     run_root: Path = Path("runs")
     prepare_root: Path | None = None

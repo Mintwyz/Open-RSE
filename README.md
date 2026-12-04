@@ -8,7 +8,7 @@ OpenRSE 是自动化推荐算法工程师。在固定数据和评测协议下，
 
 ```mermaid
 flowchart TB
-    Input["任务 YAML · CLI · 本地工作台"] --> Control["orchestrator.py<br/>基线、研究轮次、冠军与结果"]
+    Input["任务 YAML · CLI · 本地工作台"] --> Control["orchestrator.py + SearchPolicy<br/>基线、研究轮次、冠军与结果"]
     subgraph Research["三模块 · 13 步 · 28 个可选研究实例"]
         direction LR
         P["proposal/<br/>范围、知识、生成、筛选、计划"] --> E["execution/<br/>仓库、实现、训练、评测、分析"]
@@ -33,6 +33,12 @@ flowchart TB
 | 自进化 | [evolution/methods/](src/openrse/evolution/methods/)：反馈、经验、更新 | 9 |
 
 基础仓库分析、实现、训练、额外解码计划及 default 别名/组合继续保留，不重复计入 28 项。方法选择与 harness 选择分别配置，研究方法可复用结构化 LLM 或 mini-swe 的执行能力。
+
+扩展方法在所属模块的 `methods/__init__.py` 注册：`MethodRegistry.register()` 可声明执行能力 `capability`、反馈预算组 `budget_group`、参数类型 `config_type/config_key` 和组合校验 `validator`。声明 `reason` 的推理方法可选 `direct_llm` 或 `mini_swe`；独立参数放入 YAML 的 `method_configs`，启动时校验。
+
+搜索策略通过 `register_policy()` 注册，由 `search_policy` 选择，控制研究父模型、候选数、附加约束、子实验许可、结果结算和停止条件。默认 `default/greedy` 保留原有单父模型研究，在 LLM 经验整理之前结算冠军；扩展策略应将恢复所需状态写入 `RunStore`。方法使用 adapter 的 `source_layout()`、`editable_files()` 获取任务允许修改的源码范围。三个模块、13 步、28 个研究实例和六份任务配置保持原有分工；本轮提供扩展接口，未合入论文 PR 的方法实现。
+
+OneTrans 单 rank 训练启用 `--activation-checkpoint`，通过重算激活降低显存需求，保留原有 batch size、梯度累积、训练预算与评分协议。
 
 ## 安装
 

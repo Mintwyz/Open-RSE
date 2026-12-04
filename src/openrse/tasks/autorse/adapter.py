@@ -109,6 +109,32 @@ class PublicTaskAdapter:
         if self.source_mode:
             check_changes(self.task, parent, workspace, self.scenario.editable_paths)
 
+    def source_layout(self, scenario):
+        if scenario.source_mode == "source":
+            from .source import RESERVED
+            return {
+                "source_mode": True,
+                "editable_paths": list(scenario.editable_paths or SOURCE_PATTERNS),
+                "protected_paths": list(PROTECTED[self.task]),
+                "reserved_directories": sorted(RESERVED),
+            }
+        return {
+            "source_mode": False,
+            "editable_paths": ["model.json"],
+            "protected_paths": [],
+            "reserved_directories": [],
+        }
+
+    def editable_files(self, scenario, workspace=None, *, suffixes=None):
+        root = Path(workspace if workspace is not None else scenario.repository).resolve()
+        if scenario.source_mode != "source":
+            target = root / "model.json"
+            if target.is_file() and (suffixes is None or ".json" in set(suffixes)):
+                return {"model.json": target}
+            return {}
+        from .source import editable_files
+        return editable_files(self.task, root, scenario.editable_paths, suffixes=suffixes)
+
     def execution_capabilities(self, scenario):
         from .execution_support import parameter_contract
         return {"parameters": parameter_contract(self.task),

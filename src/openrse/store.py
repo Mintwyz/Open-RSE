@@ -190,12 +190,14 @@ class RunStore:
         return [json.loads(row["record"]) for row in rows]
 
     def update_champion(
-        self, result: dict[str, Any], direction: str, metric: str, protocol_id: str
+        self, result: dict[str, Any], direction: str, metric: str, protocol_id: str, *, min_gain: float = 0.0
     ) -> bool:
         """Promote only successful, checked and comparable measured candidates."""
         self._writeable()
         if direction not in {"minimize", "maximize", "min", "max"}:
             raise ValueError("Metric direction must be minimize or maximize")
+        if isinstance(min_gain, bool) or not isinstance(min_gain, (int, float)) or not math.isfinite(min_gain) or min_gain < 0:
+            raise ValueError("Promotion margin must be finite and nonnegative")
         if (result.get("status") != "success" or result.get("checks_passed") is not True
                 or result.get("kind") not in {"baseline", "formal"}
                 or result.get("protocol_id") != protocol_id):
@@ -212,7 +214,11 @@ class RunStore:
                 if (isinstance(old, bool) or not isinstance(old, (int, float))
                         or not math.isfinite(old)):
                     raise ValueError("Stored Champion has an invalid primary metric")
-                better = value < old if direction in {"minimize", "min"} else value > old
+                if min_gain == 0:
+                    better = value < old if direction in {"minimize", "min"} else value > old
+                else:
+                    gain = old - value if direction in {"minimize", "min"} else value - old
+                    better = gain > min_gain
                 if not better:
                     return False
             self._set("champion", result)

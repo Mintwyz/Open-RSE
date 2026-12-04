@@ -48,15 +48,17 @@ def register_methods(registry: MethodRegistry) -> None:
     )
     registry.register(
         "distill_experience", "facts_only", FactsOnlyDistiller,
+        capability="program",
         description="Retain measured facts as ResearchInsight without reflective memory fields.",
     )
     registry.register(
         "distill_experience", "reflective_summary", ReflectiveSummaryDistiller,
-        version="2",
+        version="2", capability="reason", budget_group="feedback",
         description="Reason over evidence to produce reflective contextual memory.",
     )
     registry.register(
-        "distill_experience", "reusable_methods", ReusableMethodsDistiller, version="2",
+        "distill_experience", "reusable_methods", ReusableMethodsDistiller,
+        version="2", capability="reason", budget_group="feedback",
         description="Typed extension for reusable methods with evidence and applicability validation.",
     )
     registry.register_alias(
