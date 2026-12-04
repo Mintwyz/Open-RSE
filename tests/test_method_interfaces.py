@@ -12,7 +12,7 @@ from openrse.evolution.methods.dualevolve import EditMenu
 from openrse.execution.interfaces import CheckProgram
 from openrse.methods import MethodServices, build_registry
 from openrse.proposal.interfaces import KnowledgeInput
-from openrse.proposal.methods.mechanism_space import CatalogReview
+from openrse.proposal.methods.mechanism_space import CatalogReview, MechSpaceProvider
 from openrse.proposal.methods.research_line import RoleResponse
 from openrse.store import RunStore
 
@@ -68,6 +68,14 @@ class PaperMethodRegistryTests(TestCase):
                         bound = bind(services, request, method)
                         parsed = bound.reasoner.complete("structured_output", {"response": response}, response_type)
                         self.assertEqual(parsed, response_type.model_validate(response))
+
+    def test_qualified_method_options_match_registry_precedence(self):
+        config = load_config(ROOT / "hstu_recrsi.yaml")
+        config.method_configs["retrieve_knowledge.mech_space"] = {"max_targets": 3}
+        build_registry().selected(config)
+        with TemporaryDirectory() as temp, RunStore(Path(temp)) as store:
+            method = MechSpaceProvider(MethodServices(config, store, reasoner=None))
+            self.assertEqual(method.config.max_targets, 3)
 
     def test_config_rejects_unselected_and_nonfinite_options(self):
         registry = build_registry()

@@ -183,7 +183,9 @@ def catalog_key(task_id, source_sha256):
 class MechSpaceProvider:
     def __init__(self, services: MethodServices):
         self.services = services
-        self.config = services.method_config("mech_space", MechSpaceConfig)
+        qualified_key = "retrieve_knowledge.mech_space"
+        key = qualified_key if qualified_key in services.config.method_configs else "mech_space"
+        self.config = services.method_config(key, MechSpaceConfig)
 
     def __call__(self, request: KnowledgeInput) -> KnowledgeBundle:
         ctx = request.ctx

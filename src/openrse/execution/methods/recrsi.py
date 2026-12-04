@@ -30,7 +30,9 @@ class RecrsiImplementationMethod(IntentVerificationMethod):
                 raise CandidateFailure({"message": str(exc)}) from exc
             services.store.set(f"recrsi:source_check:{request.plan.experiment_id}", {
                 "code_version": result.code_version,
-                "anchors": sorted(anchor.key for primitive in candidate.primitives for anchor in primitive.anchors),
+                "anchors": sorted({
+                    anchor.key for primitive in candidate.primitives for anchor in primitive.anchors
+                }),
             })
         return result
 
