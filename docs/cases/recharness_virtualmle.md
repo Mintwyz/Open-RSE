@@ -30,6 +30,8 @@ openrse run --config configs/tasks/hstu_recharness_virtualmle_case.yaml --task-p
 
 详细指标、GPU / Python / PyTorch 信息、任务协议、控制器哈希、Git blob、测量与训练收据 SHA，见 [机器可读证据](recharness_virtualmle.json)。原始运行目录、Agent 轨迹和 checkpoint 保留在本地供核对。
 
+本次真实运行对应 JSON 中 `matching_method_code_commit` 指定的代码版本。后续参数覆盖及组合记忆修复由离线回归验证，未重新执行本次真实 API/GPU Case；上述指标和控制器哈希保留原始记录。
+
 ## 验证范围
 
 本 Case 是真实短预算机制验收，不代表全训练规模收益或论文成绩表复现。结构跳跃未在该两方向训练 Case 中启用，延迟接受/回退由离线测试覆盖。测试还覆盖发布中断、反思异常和预算耗尽后已测冠军保留、跨论文组合与两种 harness。

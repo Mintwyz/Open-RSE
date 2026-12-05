@@ -25,6 +25,9 @@ def memory_config(services, method):
 def validate_memory_consumer(config, leaves):
     if "distill_experience.virtualmle_reflection" not in leaves or "apply_update.virtualmle_memory" not in leaves:
         raise ValueError("Typed trial reflections require a VirtualMLE reflection producer and memory consumer")
+    if "apply_update.context_memory" in leaves:
+        raise ValueError("context_memory cannot consume typed trial reflections; virtualmle_memory already "
+                         "publishes ordinary context memories without a second context_memory updater")
     base = VirtualMLEConfig.model_validate(config.method_configs.get("virtualmle", {}))
     for name in ("distill_experience.virtualmle_reflection", "apply_update.virtualmle_memory"):
         effective = VirtualMLEConfig.model_validate(config.method_configs.get(name, base.model_dump()))

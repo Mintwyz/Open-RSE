@@ -45,6 +45,8 @@ openrse run --config configs/tasks/hstu_virtualmle.yaml
 
 参数位于 `method_configs.recharness`：`arms`、`stagnation_window`、`stagnation_threshold`、`retune_rounds`、`jump_margin`。各方向包含 `arm_id`、`instruction`、`domain`（training / model）与 `jump`。独立示例配置提供 optimization / regularization / objective 三个训练方向，每组选择两个，使后验能影响方向子集；与 training_plan 对齐。短训 Case 采用两个方向控制验收成本，类型默认值也提供这两个最小方向。
 
+单独使用 `generate_proposals.recharness_routed` 时，可用同名 `method_configs` 键覆盖共享参数。生成器通过 `services.method_config()` 解析一次，采样与方向条件生成使用同一份设置。启用组选择与搜索策略时，仍要求三者配置一致，以保持冻结实验组的授权契约。
+
 Thompson Sampling 使用每方向 Beta 后验，按任务 seed 与轮次冻结路由。在每个选定方向生成一个假设，同父本、同执行预算串行测量候选，失败候选也保留归因。候选归因存入 RunStore，未给 ProposalSpec 增添论文字段。胜者计划通过主干的 `selected_formal_plan` 通道复用，避免再次规划、实现或训练。
 
 `RecHarnessSearchPolicy` 授权冻结的组内正式实验，在 `settle_trial()` 内原子发布方向奖励、分支状态与冠军更新。该阶段在 LLM 反思之前；反思失败或耗尽预算不会撤销已完成的晋升。结算可重放，已处理组不会再次增加后验。下一轮生成会读入最近组的实测反馈与实验摘要。
@@ -64,6 +66,8 @@ Thompson Sampling 使用每方向 Beta 后验，按任务 seed 与轮次冻结�
 每轮反思保留冻结计划、真实指标、失败信息与证据 ID；最后一轮导出带来源任务、来源协议、适用条件和反例的认知摘要。生成 schema 约束允许的证据与标签；发布器再次验证来源，不允许反思改写测量成绩。写入使用主干暂存发布机制，重放不会重复发布轨迹。跨任务导入的是待验证的条件化经验，来源分数不作为目标任务成绩。
 
 `virtualmle_reflection` 与记忆更新器之间需要匹配的类型契约；检索可以单独使用。RecHarness 策略可与 VirtualMLE 检索、反思、记忆更新一起选择，参见测试与机制 Case；无按论文名称写死的互斥。
+
+`distill_experience` 可将 `facts_only` 或 `reflective_summary` 与 `virtualmle_reflection` 组合。选择 `apply_update: virtualmle_memory` 即可：该更新器保留 VirtualMLE 类型轨迹，并复用 `ContextMemoryUpdater` 保存组合产生的事实和普通记忆，合并返回两类能力的收据；两者在框架 `ApplyUpdateStep` 的同一暂存事务中发布，重试不会重复写入。无需再配置 `apply_update.context_memory`，该消费者不能直接接收 VirtualMLE 类型，预检会拒绝重复配置。框架上下文消费者不支持的额外 insight 类型仍明确报错，不会被丢弃。
 
 ## 验证与边界
 

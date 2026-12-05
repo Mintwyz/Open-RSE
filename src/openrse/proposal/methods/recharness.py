@@ -84,8 +84,8 @@ def initial_state(ctx):
 STATE = "recharness:state"
 
 
-def available_arms(config, state, round_number):
-    history, settings = state["score_history"], RecHarnessConfig.model_validate(config.method_configs.get("recharness", {}))
+def available_arms(config, state, round_number, settings: RecHarnessConfig):
+    history = state["score_history"]
     window = settings.stagnation_window
     stagnant = (len(history) > window and
                 (history[-1] - history[-1-window]) / window <= settings.stagnation_threshold)
@@ -94,8 +94,8 @@ def available_arms(config, state, round_number):
     return [arm for arm in settings.arms if not arm.jump or jump_open], jump_open
 
 
-def route(config, state, round_id):
-    arms, jump_open = available_arms(config, state, int(round_id))
+def route(config, state, round_id, settings: RecHarnessConfig):
+    arms, jump_open = available_arms(config, state, int(round_id), settings)
     rng = random.Random(f"{config.scenario.seed}:recharness:{round_id}")
     samples = {arm.arm_id: rng.betavariate(*state["posteriors"].get(arm.arm_id, [1., 1.]))
                for arm in arms}
@@ -119,13 +119,14 @@ class RoutedGenerator(EvidenceReasoningGenerator):
         ctx, store = request.ctx, self.services.store
         state = store.get(STATE) or initial_state(ctx)
         config = self.services.config.model_copy(update={"proposal_count": request.count})
-        decision = route(config, state, ctx.round_id)
+        settings = settings_for(self.services, "generate_proposals.recharness_routed")
+        decision = route(config, state, ctx.round_id, settings)
         decision.update(parent=ctx.champion.experiment_id, parent_code=ctx.champion.code_version)
         key = f"recharness:route:{ctx.round_id}"
         store.put_once(key, decision)
         if store.get(key) != decision:
             raise ValueError("Routing changed within a frozen round")
-        arms = {a.arm_id: a for a in settings_for(self.services, "generate_proposals.recharness_routed").arms}
+        arms = {a.arm_id: a for a in settings.arms}
         proposals = []
         for arm_id in decision["arms"]:
             scope = arm_scope(ctx, arms[arm_id])

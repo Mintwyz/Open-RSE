@@ -40,7 +40,7 @@ def register_methods(registry: MethodRegistry) -> None:
         config_key="virtualmle", validator=validate_memory_consumer,
         description="Grounded per-trial reflection and end-of-session cognition.")
     registry.register("apply_update", "virtualmle_memory", MemoryUpdater, capability="program",
-        config_type=VirtualMLEConfig, config_key="virtualmle", validator=validate_memory_consumer,
+        version="2", config_type=VirtualMLEConfig, config_key="virtualmle", validator=validate_memory_consumer,
         description="Publish attributed short memory and conditional long memory idempotently.")
     registry.set_combiner("select_evidence", combine_evidence)
     registry.set_combiner("distill_experience", combine_experience)

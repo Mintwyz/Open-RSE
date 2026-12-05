@@ -7,14 +7,14 @@ import json
 import pytest
 from openrse.config import load_config
 from openrse.contracts import (AppConfig, AgentTaskResult, ArtifactBundle, EvidenceBundle,
-    ExperimentPlan, ExperimentResult, KnowledgeBundle, PlanDetails, ProposalBatch, ProposalSpec,
-    ResearchContext, ScenarioSpec, ScopeSpec)
+    ExperimentPlan, ExperimentResult, KnowledgeBundle, MemoryDraft, PlanDetails, ProposalBatch, ProposalSpec,
+    ResearchContext, ResearchInsight, ScenarioSpec, ScopeSpec)
 from openrse.evolution.interfaces import DistillInput, UpdateInput
 from openrse.evolution.methods.virtualmle import ReflectionDistiller, MemoryUpdater
 from openrse.methods import MethodServices, build_registry
 from openrse.proposal.interfaces import GenerateInput, KnowledgeInput, SelectInput
 from openrse.proposal.methods.recharness import (STATE, RecHarnessConfig, RecHarnessSearchPolicy,
-    RoutedGenerator, GroupSelector, route, initial_state)
+    RoutedGenerator, GroupSelector, route, initial_state, settings_for)
 from openrse.proposal.methods.virtualmle import TRAJECTORY, CognitionSummary, HierarchicalMemory
 from openrse.runtime.budget import BudgetExceeded
 from openrse.store import RunStore
@@ -70,6 +70,9 @@ def answer(task, payload):
     if task == "virtualmle_cognition":
         return {"source_task": payload["source_task"], "source_protocol": payload["source_protocol"],
                 "backbone": payload["backbone"], "rules": []}
+    if task == "distill_experience":
+        return MemoryDraft(fact="Measured trial", interpretation="Tentative lesson",
+            recommendation="Retest", conditions="Same protocol").model_dump()
     return PlanDetails(implementation_task="Keep the fixed protocol").model_dump()
 
 
@@ -155,21 +158,47 @@ def test_stagnation_jump_gate_has_retuning_room(setup):
         {"arm_id": "a", "instruction": "Train"}, {"arm_id": "b", "instruction": "Regularize"},
         {"arm_id": "jump", "instruction": "Structure", "jump": True, "domain": "model"}]}
     state = initial_state(ctx)
-    assert not route(services.config, state, "001")["jump_open"]
+    settings = settings_for(services, "generate_proposals.recharness_routed")
+    assert not route(services.config, state, "001", settings)["jump_open"]
     state["score_history"] = [.5, .5, .5]
-    assert route(services.config, state, "003")["jump_open"]
-    assert not route(services.config, state, "005")["jump_open"]
-    assert route(services.config, state, "003") == route(services.config, state, "003")
+    assert route(services.config, state, "003", settings)["jump_open"]
+    assert not route(services.config, state, "005", settings)["jump_open"]
+    assert route(services.config, state, "003", settings) == route(services.config, state, "003", settings)
 
 
 def test_learned_posterior_changes_the_selected_direction_subset(setup):
     services, ctx = setup
     cfg = load_config(ROOT / "configs/tasks/hstu_recharness.yaml")
+    settings = settings_for(replace(services, config=cfg), "generate_proposals.recharness_routed")
     state = initial_state(ctx)
     state["posteriors"] = {"optimization": [1000., 1.], "regularization": [1., 1000.], "objective": [1000., 1.]}
-    assert set(route(cfg, state, "002")["arms"]) == {"optimization", "objective"}
+    assert set(route(cfg, state, "002", settings)["arms"]) == {"optimization", "objective"}
     state["posteriors"] = {"optimization": [1., 1000.], "regularization": [1000., 1.], "objective": [1000., 1.]}
-    assert set(route(cfg, state, "002")["arms"]) == {"regularization", "objective"}
+    assert set(route(cfg, state, "002", settings)["arms"]) == {"regularization", "objective"}
+
+
+@pytest.mark.parametrize("with_shared_config", [False, True])
+def test_standalone_routing_uses_qualified_config_for_sampling_and_generation(setup, with_shared_config):
+    services, ctx = setup
+    cfg = load_config(ROOT / "configs/tasks/hstu_recharness.yaml")
+    cfg.search_policy = "greedy"
+    cfg.methods.select_proposal = "model_estimate"
+    cfg.methods.select_evidence = "default"
+    cfg.harnesses.pop("select_proposal.recharness_group")
+    shared = cfg.method_configs.pop("recharness")
+    cfg.method_configs["generate_proposals.recharness_routed"] = {"arms": [
+        {"arm_id": "left", "instruction": "Tune learning rate"},
+        {"arm_id": "right", "instruction": "Tune regularization"}]}
+    if with_shared_config:
+        cfg.method_configs["recharness"] = shared
+    assert build_registry().selected(cfg)
+    services = replace(services, config=cfg)
+    ctx = ctx.model_copy(update={"scenario": cfg.scenario, "champion": ctx.champion.model_copy(update={
+        "protocol_id": cfg.scenario.protocol_id, "metrics": {cfg.scenario.metric: .5}})})
+    batch = RoutedGenerator(services)(GenerateInput(ctx, ScopeSpec(task_id=cfg.scenario.task_id), KnowledgeBundle(), 2))
+    assert set(services.store.get("recharness:route:001")["arms"]) == {"left", "right"}
+    assert {p.proposal_id for p in batch.proposals} == {"rh-001-left", "rh-001-right"}
+    assert services.reasoner.calls == ["generate_proposals", "generate_proposals"]
 
 
 def test_group_authorization_plan_reuse_and_resource_guard(setup, monkeypatch):
@@ -239,6 +268,92 @@ def attributed(services, ctx):
         protocol_id=ctx.scenario.protocol_id, details=PlanDetails(implementation_task="Test"))
     services.store.set("execution_plan:trial", plan.model_dump(mode="json"))
     return result
+
+
+def mixed_memory_request(services, ctx, distiller="facts_only", reflection_first=False):
+    from openrse.evolution.steps import DistillExperienceStep
+    cfg = load_config(ROOT / "configs/tasks/hstu_virtualmle.yaml")
+    cfg.methods.distill_experience = (["virtualmle_reflection", distiller] if reflection_first
+                                     else [distiller, "virtualmle_reflection"])
+    if distiller == "reflective_summary":
+        cfg.harnesses["distill_experience.reflective_summary"] = "direct_llm"
+    registry = build_registry()
+    assert registry.selected(cfg)
+    # Use the isolated task fixture for inference; no source exploration or paid API.
+    services = replace(services, config=cfg.model_copy(update={"scenario": ctx.scenario}))
+    result = attributed(services, ctx)
+    evidence = EvidenceBundle(result=result)
+    experience = DistillExperienceStep(services, registry).run(DistillInput(ctx, evidence))
+    return services, UpdateInput(ctx, result, evidence, experience)
+
+
+@pytest.mark.parametrize("distiller", ["facts_only", "reflective_summary"])
+@pytest.mark.parametrize("reflection_first", [False, True])
+def test_composed_memory_preserves_context_and_trial_and_replays_once(setup, distiller, reflection_first):
+    from openrse.evolution.steps import ApplyUpdateStep
+    services, request = mixed_memory_request(*setup, distiller, reflection_first)
+    step = ApplyUpdateStep(services, build_registry())
+    receipt = step.run(request)
+    assert receipt.after_version == 1
+    assert receipt.memory_ids == ["memory-trial"]
+    assert {u.target for u in receipt.updates} == {"context_memory", "virtualmle_memory"}
+    memories = services.store.memories()
+    assert len(memories) == 1
+    if distiller == "facts_only":
+        assert json.loads(memories[0]["fact"])["metrics"] == {"ndcg": .6}
+    else:
+        assert memories[0]["recommendation"] == "Retest"
+    assert services.store.get(TRAJECTORY)["trial"]["validation_metrics"] == {"ndcg": .6}
+    assert set(services.store.get("capabilities")) == {"context_memory", "virtualmle_memory"}
+    assert step.run(request) == receipt
+    assert MemoryUpdater(services)(request) == receipt
+    assert services.store.memories() == memories
+    assert services.store.get("memory_version") == 1
+
+
+def test_composed_memory_rolls_back_both_consumers_and_retries(setup, monkeypatch):
+    from openrse.evolution.steps import ApplyUpdateStep
+    services, request = mixed_memory_request(*setup)
+    step = ApplyUpdateStep(services, build_registry())
+    original = RunStore.set
+    def fail_trajectory(self, key, value):
+        if key == TRAJECTORY:
+            raise OSError("Publication interrupted after contextual memory was staged")
+        return original(self, key, value)
+    with monkeypatch.context() as patch:
+        patch.setattr(RunStore, "set", fail_trajectory)
+        with pytest.raises(OSError, match="Publication interrupted"):
+            step.run(request)
+    assert services.store.memories() == []
+    assert services.store.get("memory_version", 0) == 0
+    assert services.store.get(TRAJECTORY) is None
+    assert services.store.get("virtualmle:receipt:trial") is None
+    assert services.store.get("capabilities", {}) == {}
+    # A failed workflow step requires inspection and a new attempt scope.
+    receipt = step.run(request, scope_id=f"{request.ctx.round_id}::attempt-1")
+    assert receipt.after_version == 1
+    assert MemoryUpdater(services)(request) == receipt
+    assert len(services.store.memories()) == 1
+    assert len(services.store.get(TRAJECTORY)) == 1
+
+
+def test_composed_memory_rejects_unknown_insights_without_losing_them(setup):
+    from openrse.evolution.steps import ApplyUpdateStep
+    services, request = mixed_memory_request(*setup)
+    request.experience.insights.append(ResearchInsight(kind="unsupported", content={}))
+    with pytest.raises(NotImplementedError, match="does not support insights"):
+        ApplyUpdateStep(services, build_registry()).run(request)
+    assert services.store.memories() == []
+    assert services.store.get(TRAJECTORY) is None
+    assert services.store.get("memory_version", 0) == 0
+
+
+def test_redundant_context_consumer_is_rejected_during_preflight():
+    cfg = load_config(ROOT / "configs/tasks/hstu_virtualmle.yaml")
+    cfg.methods.distill_experience = ["facts_only", "virtualmle_reflection"]
+    cfg.methods.apply_update = ["context_memory", "virtualmle_memory"]
+    with pytest.raises(ValueError, match="cannot consume typed trial reflections"):
+        build_registry().selected(cfg)
 
 
 def test_memory_publishes_grounded_portable_summary_and_filters_context(setup, tmp_path):

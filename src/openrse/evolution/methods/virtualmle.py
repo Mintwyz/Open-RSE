@@ -1,9 +1,11 @@
 """Evidence-grounded reflection, cognition distillation and idempotent publication."""
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 from pydantic import Field, create_model
 from openrse.contracts import CapabilityUpdate, DistilledExperience, ResearchInsight, UpdateReceipt
 from openrse.evolution.interfaces import DistillInput, UpdateInput
+from openrse.evolution.methods.updates import ContextMemoryUpdater, combine_updates
 from openrse.methods import MethodServices
 from openrse.proposal.methods.virtualmle import (
     TRAJECTORY, CognitionRule, CognitionSummary, TrialReflection, memory_config,
@@ -104,8 +106,8 @@ class MemoryUpdater:
             return UpdateReceipt.model_validate(store.get(key))
         trials = [i for i in request.experience.insights if i.kind == "virtualmle_trial"]
         summaries = [i for i in request.experience.insights if i.kind == "virtualmle_cognition"]
-        if any(i.kind not in {"virtualmle_trial", "virtualmle_cognition"} for i in request.experience.insights):
-            raise ValueError("Unsupported insight in VirtualMLE memory update")
+        context = request.experience.model_copy(update={"insights": [i for i in request.experience.insights
+            if i.kind not in {"virtualmle_trial", "virtualmle_cognition"}]})
         if len(trials) != 1 or len(summaries) > 1:
             raise ValueError("VirtualMLE update requires one trial reflection and at most one summary")
         record = trials[0].content
@@ -119,8 +121,8 @@ class MemoryUpdater:
         rows[result.experiment_id] = record
         directory = ctx.run_dir / "policies" / result.experiment_id / "virtualmle"
         short_path = directory / "short_memory.json"
-        write_json(short_path, list(rows.values()))
         files = {"short_memory": short_path}
+        summary = None
         if summaries:
             summary = CognitionSummary.model_validate(summaries[0].content)
             config = memory_config(self.services, "apply_update.virtualmle_memory")
@@ -132,10 +134,19 @@ class MemoryUpdater:
                    not set(rule.conditions).issubset(config.context_tags) for rule in summary.rules):
                 raise ValueError("Long memory has unsupported evidence or applicability")
             path = directory / "cognition.json"
-            write_json(path, summary)
             files["long_memory"] = path
+        # Preserve other distillers' facts and ordinary memories through the existing
+        # consumer. ApplyUpdateStep stages both consumers in one publication.
+        context_receipt = None
+        if context.memories or context.insights:
+            context_receipt = ContextMemoryUpdater(self.services)(replace(request, experience=context))
+        write_json(short_path, list(rows.values()))
+        if summary is not None:
+            write_json(files["long_memory"], summary)
         store.set(TRAJECTORY, rows)
         receipt = UpdateReceipt(after_version=ctx.memory_version, updates=[CapabilityUpdate(
             target="virtualmle_memory", version=result.experiment_id, artifacts=files)])
+        if context_receipt is not None:
+            receipt = combine_updates(request, [context_receipt, receipt])
         store.set(key, receipt.model_dump(mode="json"))
         return receipt

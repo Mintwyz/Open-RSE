@@ -45,7 +45,7 @@ def register_methods(registry: MethodRegistry) -> None:
         config_key="recharness", validator=validate_group_contract,
         description="Grouped formal trials and deterministic delayed structural promotion.")
     registry.register("generate_proposals", "recharness_routed", RoutedGenerator, capability="reason",
-        config_type=RecHarnessConfig, config_key="recharness",
+        version="2", config_type=RecHarnessConfig, config_key="recharness",
         description="Thompson routing before arm-conditioned hypothesis generation.")
     registry.register("select_proposal", "recharness_group", GroupSelector, capability="reason",
         config_type=RecHarnessConfig, config_key="recharness", validator=validate_group_contract,
