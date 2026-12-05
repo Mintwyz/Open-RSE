@@ -57,13 +57,9 @@ def classify_api_error(exc: Exception) -> ApiRequestError:
                             "mentioned_parameters": fields, "hint": hint})
 
 
-def is_transient_provider_diagnostic(diagnostic):
-    return (diagnostic.get("http_status") in {408, 500, 502, 503, 504, 520}
-            or diagnostic.get("category") in {"connection", "timeout"})
-
-
 def is_transient_provider_error(error):
-    return is_transient_provider_diagnostic(error.diagnostic)
+    return (error.diagnostic["http_status"] in {408, 500, 502, 503, 504}
+            or error.diagnostic["category"] in {"connection", "timeout"})
 
 
 def retry_transient_provider(call, ledger, *, check=None, role="provider", remaining_seconds=None):

@@ -1,21 +1,21 @@
 """Generate, select and bind RecRSI Research Line hypotheses."""
 
-import ast
 import hashlib
 import json
 from collections import Counter
-from dataclasses import replace
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from openrse.contracts import Contract, ExperimentPlan, ProposalBatch, ProposalSpec, Selection
+from openrse.contracts import AppConfig, Contract, ExecutionSpec, ExperimentPlan, PlanDetails, ProposalBatch, ProposalSpec, Selection
+from openrse.methods import MethodServices
 from openrse.proposal.interfaces import GenerateInput, PlanInput, SelectInput, complete
 from openrse.proposal.methods.mechanism_space import (
     MechanismProgram, MechanismSpace, Primitive, Text, resolve_program, source_symbols,
 )
-from openrse.proposal.methods.planning import scoped_plan
-from openrse.tasks.autorse.source import differences
+from openrse.proposal.methods.planning import (
+    finish_plan, observation_requirements, planning_execution_context, requested_plan,
+)
 from openrse.tasks.base import InvalidProposalAction
 from openrse.workflow import write_json
 
@@ -114,7 +114,7 @@ def _proposal(candidate):
 
 
 class ResearchLineGenerator:
-    def __init__(self, services):
+    def __init__(self, services: MethodServices):
         self.services = services
 
     def __call__(self, request: GenerateInput) -> ProposalBatch:
@@ -129,7 +129,16 @@ class ResearchLineGenerator:
         write_json(ctx.run_dir / "rounds" / ctx.round_id / "research_line.json", pool)
         if not pool.candidates:
             raise InvalidProposalAction("Research Line produced no feasible hypothesis; see research_line.json.")
-        return ProposalBatch(proposals=[_proposal(candidate) for candidate in pool.candidates])
+        proposals = [_proposal(candidate) for candidate in pool.candidates]
+        # The framework expects one slot per role. Ineligible slots remain visible
+        # in the receipt, and role_coverage can select only a recorded feasible candidate.
+        for role, reason in pool.rejected.items():
+            proposals.append(ProposalSpec(
+                proposal_id=f"recrsi-abstain-{role}", hypothesis=f"{role} has no eligible hypothesis: {reason}",
+                change_object="Ineligible role slot", expected_impact="None measured",
+                verification="See the recorded rejection in research_line.json.",
+            ))
+        return ProposalBatch(proposals=proposals)
 
     def _generate(self, request):
         ctx, reference = request.ctx, request.ctx.champion
@@ -140,10 +149,11 @@ class ResearchLineGenerator:
             raise ValueError("Research Line requires one MechSpace catalog in retrieved knowledge.")
         space = MechanismSpace.model_validate(catalogs[0])
         workspace = reference.artifacts.workspace
+        editable_files = self.services.adapter.editable_files(ctx.scenario, workspace, suffixes={".py"})
         symbols = {}
         for path in {anchor.path for primitive in space.primitives.values() for anchor in primitive.anchors}:
-            if (workspace / path).is_file():
-                symbols[path] = source_symbols(workspace / path)
+            if path in editable_files:
+                symbols[path] = source_symbols(editable_files[path])
         feasible_ids = [primitive.primitive_id for primitive in space.primitives.values()
                         if all(anchor.symbol in symbols.get(anchor.path, {}) for anchor in primitive.anchors)]
         payload = {
@@ -156,8 +166,9 @@ class ResearchLineGenerator:
             "diagnostics": [item.model_dump(mode="json") for item in request.knowledge.diagnostics
                             if item.kind != "recrsi_mechanism_space"],
             "previous_trial": ctx.previous_trial.model_dump(mode="json") if ctx.previous_trial else None,
+            "max_targets": space.max_targets,
             "grammar": "SELECT one primitive or COMPOSE two or three distinct axes, with no incompatible pair "
-                       "and at most two distinct source targets. Count the union of all listed path:symbol anchors, "
+                       "and no more distinct source targets than max_targets. Count the union of all listed path:symbol anchors, "
                        "including both anchors of a two-target primitive. Copy the exact IDs and choose one allowed value "
                        "for each declared parameter. Reuse the reference's training and scoring protocol. "
                        "A prediction must be observable, with an executable check independent of formal scores. "
@@ -206,7 +217,7 @@ class ResearchLineGenerator:
 
 
 class RoleCoverageSelector:
-    def __init__(self, services):
+    def __init__(self, services: MethodServices):
         self.store = services.store
 
     def __call__(self, request: SelectInput) -> Selection:
@@ -214,10 +225,11 @@ class RoleCoverageSelector:
         pool = ResearchPool.model_validate(self.store.get(_pool_key(ctx.round_id)))
         ids = {item.proposal_id for item in request.proposals.proposals}
         candidates = [item for item in pool.candidates if item.proposal_id in ids]
-        if len(candidates) != len(ids) or not candidates:
+        known_slots = {item.proposal_id for item in pool.candidates}
+        known_slots.update(f"recrsi-abstain-{role}" for role in pool.rejected)
+        if ids != known_slots or not candidates:
             raise ValueError("Role coverage selection requires the recorded Research Line pool.")
-        inherited = (self.store.get("continuation") or {}).get("research_line", {}).get("role_history", [])
-        previous = [*inherited, *(recorded_role(self.store, f"{n:03d}") for n in range(1, int(ctx.round_id)))]
+        previous = [recorded_role(self.store, f"{n:03d}") for n in range(1, int(ctx.round_id))]
         window_size = len(ROLE_INSTRUCTIONS)
         window_start = len(previous) // window_size * window_size
         window = Counter(previous[window_start:])
@@ -232,10 +244,10 @@ class RoleCoverageSelector:
 
 
 class MechanismPlanBuilder:
-    def __init__(self, services):
+    def __init__(self, services: MethodServices):
         self.services = services
 
-    def __call__(self, request: PlanInput):
+    def __call__(self, request: PlanInput) -> PlanDetails:
         candidate = _candidate(self.services.store, request.ctx.round_id, request.proposal.proposal_id)
         reference = request.ctx.champion
         if candidate is None or reference is None or (
@@ -243,11 +255,41 @@ class MechanismPlanBuilder:
         ) != (reference.experiment_id, reference.code_version):
             raise InvalidProposalAction("The selected program is missing or its construction reference has changed.")
         contract = candidate.model_dump(mode="json")
-        evidence = request.knowledge.model_copy(update={"diagnostics": [
-            item for item in request.knowledge.diagnostics if item.kind != "recrsi_mechanism_space"
-        ]})
-        details = scoped_plan(self.services, replace(request, knowledge=evidence), "recrsi_mechanism",
-                              mechanism=contract)
+        response = requested_plan(self.services, request)
+
+        class FrozenMechanismPlan(response):
+            @model_validator(mode="after")
+            def frozen_inputs(self):
+                if self.changes or self.execution.model_dump() != ExecutionSpec().model_dump():
+                    raise ValueError("Leave changes and execution overrides empty for a frozen source program.")
+                by_kind = {observation.kind: observation.comparison for observation in self.observations
+                           if observation.required}
+                if by_kind.get("intent") != "invariance" or by_kind.get("mechanism") != "change":
+                    raise ValueError("Provide required intent wiring and contrastive mechanism observations.")
+                return self
+
+        details = finish_plan(self.services, request, complete(
+            self.services.reasoner, "build_plan", {
+                "goal": request.ctx.scenario.goal,
+                "proposal": request.proposal.model_dump(mode="json"),
+                "constraints": request.scope.constraints,
+                "frozen_mechanism": contract,
+                **planning_execution_context(self.services, request),
+                "observation_requirements": observation_requirements(self.services),
+                "instructions": (
+                    "Implement exactly the frozen program. Leave changes and execution overrides empty. "
+                    "Return one required CPU intent observation with comparison=invariance: check that the same "
+                    "synthetic inputs execute with valid shapes and finite values in both designs. The independent "
+                    "source check already enforces that every target changed. "
+                    "Return one required CPU mechanism observation with comparison=change. It must be executable "
+                    "from Python source and tiny CPU tensors without the task dataset. Check both the baseline and "
+                    "candidate with the same criterion. For COMPOSE distinguish the contribution of each selected "
+                    "primitive, using small synthetic inputs and matching weights or a neutral control when feasible. "
+                    "For each contribution spell out the measurable behavior present only in the candidate. "
+                    "Do not count a tensor shape or invariant baseline already satisfies as evidence of the change."
+                ),
+            }, FrozenMechanismPlan, PlanDetails,
+        ))
         allowed_files = sorted({anchor.path for primitive in candidate.primitives for anchor in primitive.anchors})
         task = (
             "Implement the frozen RecRSI program below on this construction reference. "
@@ -260,27 +302,16 @@ class MechanismPlanBuilder:
         return details.model_copy(update={"implementation_task": task})
 
 
-def validate_mechanism_implementation(candidate, parent, workspace):
-    anchors = {anchor.key: anchor for primitive in candidate.primitives for anchor in primitive.anchors}
-    paths = {anchor.path for anchor in anchors.values()}
-    if outside := sorted(differences(parent, workspace) - paths):
-        raise ValueError(f"RecRSI implementation edited files outside its recorded program: {', '.join(outside)}")
-    before = {path: source_symbols(parent / path) for path in paths}
-    try:
-        after = {path: source_symbols(workspace / path) for path in paths if (workspace / path).is_file()}
-    except SyntaxError as exc:
-        raise ValueError(f"RecRSI implementation is not valid Python: {exc}") from exc
-    for key, anchor in sorted(anchors.items()):
-        old = before[anchor.path].get(anchor.symbol)
-        new = after.get(anchor.path, {}).get(anchor.symbol)
-        if old is None or new is None or ast.dump(old) == ast.dump(new):
-            raise ValueError(f"RecRSI implementation did not change the recorded source symbol {key}.")
-    for path in sorted(paths):
-        current = after.get(path, {})
-        for symbol, old in before[path].items():
-            key = f"{path}:{symbol}"
-            if key in anchors:
-                continue
-            new = current.get(symbol)
-            if new is None or ast.dump(old) != ast.dump(new):
-                raise ValueError(f"RecRSI implementation edited a source symbol outside its program: {key}.")
+
+def validate_research_line(config: AppConfig, leaves: set[str]) -> None:
+    if "retrieve_knowledge.mech_space" not in leaves:
+        raise ValueError("Research Line needs a retrieved mechanism catalog.")
+    if "select_proposal.role_coverage" not in leaves:
+        raise ValueError("Research Line requires a selector that excludes ineligible role slots.")
+    if config.proposal_count != len(ROLE_INSTRUCTIONS):
+        raise ValueError("Research Line requires one proposal slot for each role.")
+
+
+def validate_research_consumer(config: AppConfig, leaves: set[str]) -> None:
+    if "generate_proposals.research_line" not in leaves:
+        raise ValueError("This method requires the hypotheses recorded by Research Line.")

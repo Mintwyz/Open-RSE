@@ -1,12 +1,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
 
 from pydantic import ValidationError
 
 from openrse.config import load_config
-from openrse.continuation import _research_line_snapshot
 from openrse.contracts import ArtifactBundle, ExecutionSpec, ExperimentResult, ResearchContext
 from openrse.evolution.flow import EvolutionModule
 from openrse.methods import MethodServices, build_registry
@@ -14,10 +12,10 @@ from openrse.proposal.flow import ProposalModule
 from openrse.proposal.methods.mechanism_space import (
     CatalogDraft, CatalogReview, MechanismProgram, Primitive, assemble_catalog, resolve_program, source_evidence,
 )
-from openrse.proposal.methods.research_line import ROLE_INSTRUCTIONS, selected_mechanism, validate_mechanism_implementation
-from openrse.runtime.llm import ApiRequestError, retry_transient_provider
+from openrse.proposal.methods.research_line import ROLE_INSTRUCTIONS, selected_mechanism
+from openrse.execution.methods.recrsi import validate_mechanism_implementation
+from openrse.tasks import get_adapter
 from openrse.store import RunStore
-from openrse.workflow import InterruptedStepError, _transient_diagnostic, step
 
 
 def primitive(key, axis, symbol, path="model.py", **extras):
@@ -69,7 +67,7 @@ class MechSpaceTest(TestCase):
         with self.assertRaisesRegex(ValueError, "distinct intervention axes"):
             resolve_program(space, MechanismProgram.model_validate(program("centering", "normalization")))
         no_conflicts = space.model_copy(update={"incompatible_pairs": []})
-        with self.assertRaisesRegex(ValueError, "2-target"):
+        with self.assertRaisesRegex(ValueError, "limit of 2"):
             resolve_program(no_conflicts, MechanismProgram.model_validate(program("centering", "learned_head", "residual")))
         with self.assertRaisesRegex(ValueError, "unknown"):
             resolve_program(space, MechanismProgram.model_validate(program("invented")))
@@ -115,10 +113,11 @@ class ProposalReasoner:
         if task == "build_plan":
             self.plan_response = response_type
             return response_type(implementation_task="Edit the selected computation.", observations=[
-                {"name": k, "kind": k, "capability": "cpu_" + k, "comparison": "change",
+                {"name": k, "kind": k, "capability": "cpu_" + k, "comparison": "invariance" if k == "intent" else "change",
                  "inputs": ["synthetic_inputs", "parent_source", "candidate_source"],
                  "question": "How does the score change?", "criterion": "Synthetic score changes.",
-                 "parent_behavior": "Original score", "candidate_behavior": "Adjusted score"}
+                 **({"parent_behavior": "Original score", "candidate_behavior": "Adjusted score"}
+                    if k == "mechanism" else {})}
                 for k in ("intent", "mechanism")
             ])
         raise AssertionError(task)
@@ -140,13 +139,14 @@ class ResearchLineTest(TestCase):
             (source / "model.py").write_text(model, encoding="utf-8")
             (source / "evaluate.py").write_text("def fixed(x): return x\n", encoding="utf-8")
             config.scenario.repository = source
-            self.assertEqual(set(source_evidence(config.scenario)),
+            adapter = get_adapter(config.scenario.adapter)
+            self.assertEqual(set(source_evidence(adapter, config.scenario)),
                              {"model.py:encode", "model.py:score", "model.py:block"})
             reference = ExperimentResult(experiment_id="baseline", round_id="000", status="success",
                 protocol_id=config.scenario.protocol_id, checks_passed=True, kind="baseline",
                 metrics={config.scenario.metric: 0.2}, artifacts=ArtifactBundle(workspace=source), code_version="source")
             reasoner = ProposalReasoner()
-            services = MethodServices(config, store, reasoner)
+            services = MethodServices(config, store, reasoner, adapter=adapter)
             module = ProposalModule(services, registry)
             ctx = ResearchContext(round_id="001", run_dir=store.run_dir, scenario=config.scenario, champion=reference)
             first = module.run(ctx)
@@ -155,7 +155,7 @@ class ResearchLineTest(TestCase):
             candidate = selected_mechanism(store, first)
             self.assertEqual(candidate.role, "mechanism_composer")
             self.assertEqual(first.parent_id, "baseline")
-            self.assertEqual(first.details.execution, ExecutionSpec())
+            self.assertEqual(first.details.execution, ExecutionSpec(initialization="fresh"))
             self.assertIn(candidate.proposal_id, first.details.implementation_task)
             self.assertEqual({step.kind for step in first.details.observations}, {"intent", "mechanism"})
             attempted_override = first.details.model_dump()
@@ -167,6 +167,9 @@ class ResearchLineTest(TestCase):
             self.assertEqual([peer["role"] for peer in roles[-1]["peers"]], ["mechanism_composer", "lineage_refiner"])
             pool = store.get("recrsi:pool:001")
             self.assertIn("Duplicate", pool["rejected"]["falsification_designer"])
+            proposals = store.get("step:001:generate_proposals")["output"]["proposals"]
+            self.assertEqual(len(proposals), config.proposal_count)
+            self.assertIn("recrsi-abstain-falsification_designer", {p["proposal_id"] for p in proposals})
 
             second = module.run(ctx.model_copy(update={"round_id": "002"}))
             self.assertEqual(selected_mechanism(store, second).role, "lineage_refiner")
@@ -179,16 +182,16 @@ class ResearchLineTest(TestCase):
             (workspace / "model.py").write_text(model.replace("encode(x): return x", "encode(x): return x * 2"),
                                                encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "model.py:score"):
-                validate_mechanism_implementation(candidate, source, workspace)
+                validate_mechanism_implementation(candidate, source, workspace, adapter, config.scenario)
             (workspace / "model.py").write_text(model.replace("return x", "return x * 2"), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "outside its program: model.py:block"):
-                validate_mechanism_implementation(candidate, source, workspace)
+                validate_mechanism_implementation(candidate, source, workspace, adapter, config.scenario)
             (workspace / "model.py").write_text(model.replace("return x", "return x * 2", 2)
                                                + "def new_helper(x): return x + 1\n", encoding="utf-8")
-            validate_mechanism_implementation(candidate, source, workspace)
+            validate_mechanism_implementation(candidate, source, workspace, adapter, config.scenario)
             (workspace / "other.py").write_text("pass\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "outside its recorded program"):
-                validate_mechanism_implementation(candidate, source, workspace)
+                validate_mechanism_implementation(candidate, source, workspace, adapter, config.scenario)
 
             measured = ExperimentResult(
                 experiment_id=first.experiment_id, round_id=first.round_id, protocol_id=first.protocol_id,
@@ -203,61 +206,3 @@ class ResearchLineTest(TestCase):
             self.assertEqual(feedback["mechanism_program"], candidate.hypothesis.program.model_dump(mode="json"))
             self.assertAlmostEqual(feedback["metric_delta"], -0.02)
             self.assertEqual(payload["next_reference_experiment_id"], "baseline")
-
-            store.set("round:001:complete", True)
-            lineage, catalog = _research_line_snapshot(store, config)
-            self.assertEqual(lineage["role_history"], ["mechanism_composer"])
-            with RunStore(Path(temp) / "continued") as continued:
-                continued.set("continuation", {"research_line": lineage})
-                continued.set(lineage["catalog_key"], catalog)
-                continuation_reasoner = ProposalReasoner()
-                module = ProposalModule(MethodServices(config, continued, continuation_reasoner), registry)
-                continued_ctx = ctx.model_copy(update={"run_dir": continued.run_dir})
-                continued_plan = module.run(continued_ctx)
-                self.assertEqual(selected_mechanism(continued, continued_plan).role, "lineage_refiner")
-                self.assertFalse(any(task.startswith("mech_space") for task, _ in continuation_reasoner.calls))
-
-
-class GatewayRecoveryTest(TestCase):
-    def test_http_520_retries_provider_and_nested_step_diagnostic(self):
-        diagnostic = {"http_status": 520, "category": "upstream_service", "hint": "Gateway error."}
-        self.assertTrue(_transient_diagnostic({"handoff": {"last_provider_error": diagnostic}}))
-        calls = []
-
-        def flaky_provider():
-            calls.append("attempt")
-            if len(calls) == 1:
-                raise ApiRequestError(diagnostic)
-            return "response"
-
-        class Ledger:
-            def check(self):
-                return None
-
-            def remaining_seconds(self):
-                return 30
-
-        with patch("openrse.runtime.llm.time.sleep"):
-            self.assertEqual(retry_transient_provider(flaky_provider, Ledger()), "response")
-        self.assertEqual(len(calls), 2)
-
-    def test_interrupted_intent_needs_a_durable_implementation_checkpoint(self):
-        with TemporaryDirectory() as temp, RunStore(Path(temp)) as store:
-            method = {"id": "intent_verification"}
-            store.set("step:002:implement_and_check", {
-                "status": "failed", "method": method, "error_type": "CheckInterrupted",
-                "interruption_diagnostic": {"http_status": 500},
-            })
-            runs = []
-
-            def finish_intent():
-                runs.append("intent")
-                return {"checks_passed": True}
-
-            with self.assertRaises(InterruptedStepError):
-                step(store, "002", "implement_and_check", finish_intent, method=method)
-            self.assertEqual(runs, [])
-            store.set("implementation_checkpoint:002", {"output": {"checks_passed": True}})
-            self.assertEqual(step(store, "002", "implement_and_check", finish_intent, method=method),
-                             {"checks_passed": True})
-            self.assertEqual(runs, ["intent"])

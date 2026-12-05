@@ -153,7 +153,7 @@ def selected_source_action_matches(proposal, details, defaults=None):
 def plan_response(request, required_kinds, *, parent_control_supported=False,
                   execution_capabilities=None, parameter_validator=None, observation_capabilities=None,
                   required_rule_observations=None, execution_controls=None, execution_validator=None,
-                  frozen_observations=None, fixed_source_execution=False):
+                  frozen_observations=None):
     source = request.ctx.scenario.source_mode == "source"
     selection = getattr(request, "selection", None)
     selected = selection.probe_evidence if selection else {}
@@ -222,9 +222,6 @@ def plan_response(request, required_kinds, *, parent_control_supported=False,
                 validate_observations(self, observation_capabilities)
             except InvalidObservationPlan as exc:
                 raise PydanticCustomError("observation_contract", str(exc)) from exc
-        if fixed_source_execution and (self.changes or self.execution.model_dump() != ExecutionSpec().model_dump()):
-            raise PydanticCustomError("fixed_mechanism_execution",
-                "The source program is already frozen. Leave changes and execution overrides empty.")
         if source and not selected_source_action_matches(request.proposal, self, request.ctx.scenario.execution.parameters):
             raise PydanticCustomError("selected_action_mismatch", "Preserve selected action.parameters in execution.parameters; "
                 "other source actions must retain their declared changes")

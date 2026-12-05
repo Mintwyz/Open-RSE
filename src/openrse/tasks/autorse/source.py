@@ -85,6 +85,23 @@ def check_changes(task, parent, candidate, permissions):
     return changed
 
 
+def editable_files(task, root, permissions=None, *, suffixes=None):
+    """Return regular candidate files inside the task's writable source scope."""
+    root = Path(root).resolve()
+    allowed_suffixes = set(suffixes) if suffixes is not None else {".py", ".json", ".yaml", ".yml"}
+    result = {}
+    for name, path in sorted(files(root).items()):
+        parts = Path(name).parts
+        if any(part.startswith(".") or part in RESERVED for part in parts):
+            continue
+        if allowed(name, PROTECTED[task]) or not allowed(name, permissions or SOURCE_PATTERNS):
+            continue
+        if path.suffix not in allowed_suffixes:
+            continue
+        result[name] = path
+    return result
+
+
 def changed_lines(parent, candidate):
     """Map changed executable-source locations to their line numbers in the candidate."""
     result = {}

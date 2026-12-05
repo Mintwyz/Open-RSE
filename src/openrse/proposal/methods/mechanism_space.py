@@ -7,10 +7,10 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
-from openrse.contracts import Contract, KnowledgeBundle, ResearchFeedback
+from openrse.contracts import AppConfig, Contract, KnowledgeBundle, ResearchFeedback
+from openrse.methods import MethodServices
 from openrse.proposal.interfaces import KnowledgeInput, complete
 from openrse.runtime.workspace import source_digest
-from openrse.tasks.autorse.source import PROTECTED, RESERVED, SOURCE_PATTERNS, allowed
 from openrse.tasks.base import InvalidProposalAction
 from openrse.workflow import write_json
 
@@ -19,7 +19,15 @@ Axis = Literal["representation", "scoring", "objective", "update", "architecture
 Text = Annotated[str, Field(pattern=r"\S", max_length=1000)]
 Identifier = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")]
 Scalar = StrictBool | StrictInt | StrictFloat | StrictStr
-MAX_TARGETS = 2
+
+
+class MechSpaceConfig(Contract):
+    max_targets: int = Field(default=2, ge=1, le=12)
+
+
+def validate_mech_space(config: AppConfig, leaves: set[str]) -> None:
+    if config.scenario.source_mode != "source":
+        raise ValueError("MechSpace requires a task supporting editable Python source.")
 
 
 class SourceAnchor(Contract):
@@ -34,7 +42,7 @@ class SourceAnchor(Contract):
 class Primitive(Contract):
     primitive_id: Identifier
     axis: Axis
-    anchors: list[SourceAnchor] = Field(min_length=1, max_length=MAX_TARGETS)
+    anchors: list[SourceAnchor] = Field(min_length=1)
     operation: Text
     implementation_requirements: list[Text] = Field(min_length=1, max_length=5)
     effect_path: Text
@@ -67,6 +75,7 @@ class CatalogReview(Contract):
 
 class MechanismSpace(Contract):
     source_sha256: str
+    max_targets: int = MechSpaceConfig().max_targets
     primitives: dict[str, Primitive]
     incompatible_pairs: list[Incompatibility] = Field(default_factory=list)
     rejected: dict[str, str] = Field(default_factory=dict)
@@ -95,19 +104,10 @@ def source_symbols(path: Path) -> dict[str, ast.AST]:
     return result
 
 
-def source_evidence(scenario):
-    root = scenario.repository
+def source_evidence(adapter, scenario):
     evidence = {}
-    for path in sorted(root.rglob("*.py")):
-        relative = path.relative_to(root)
-        name = relative.as_posix()
-        if (
-            any(part.startswith(".") or part in RESERVED for part in relative.parts)
-            or not path.resolve().is_relative_to(root.resolve())
-            or allowed(name, PROTECTED[scenario.adapter])
-            or not allowed(name, scenario.editable_paths or SOURCE_PATTERNS)
-        ):
-            continue
+    editable_files = adapter.editable_files(scenario, suffixes={".py"})
+    for name, path in sorted(editable_files.items()):
         lines = path.read_text(encoding="utf-8").splitlines()
         for name_in_file, node in source_symbols(path).items():
             excerpt = lines[node.lineno - 1:node.end_lineno]
@@ -122,7 +122,7 @@ def source_evidence(scenario):
     return evidence
 
 
-def assemble_catalog(draft, review, anchors, source_sha256):
+def assemble_catalog(draft, review, anchors, source_sha256, max_targets=MechSpaceConfig().max_targets):
     accepted = set(review.accepted_ids)
     rejected = {decision.primitive_id: decision.reason for decision in review.rejected}
     counts = Counter(primitive.primitive_id for primitive in draft.primitives)
@@ -134,6 +134,8 @@ def assemble_catalog(draft, review, anchors, source_sha256):
             rejected[primitive_id] = "Duplicate primitive ID."
         elif len(keys) != len(set(keys)) or set(keys) - anchors:
             rejected[primitive_id] = "Duplicate or unknown editable source anchor."
+        elif len(keys) > max_targets:
+            rejected[primitive_id] = f"Primitive exceeds the configured limit of {max_targets} source targets."
         elif primitive_id not in accepted:
             rejected.setdefault(primitive_id, "Reviewer did not accept this primitive.")
         if primitive_id not in rejected:
@@ -145,7 +147,7 @@ def assemble_catalog(draft, review, anchors, source_sha256):
             pairs.setdefault(pair, Incompatibility(left=pair[0], right=pair[1], reason=rule.reason))
     if not primitives:
         raise InvalidProposalAction("MechSpace review left no valid source primitive.")
-    return MechanismSpace(source_sha256=source_sha256, primitives=primitives,
+    return MechanismSpace(source_sha256=source_sha256, max_targets=max_targets, primitives=primitives,
                           incompatible_pairs=[pairs[key] for key in sorted(pairs)], rejected=rejected)
 
 
@@ -163,8 +165,8 @@ def resolve_program(space, program):
     if any({rule.left, rule.right} <= set(ids) for rule in space.incompatible_pairs):
         raise ValueError("Program combines incompatible primitives.")
     target_keys = {anchor.key for primitive in primitives for anchor in primitive.anchors}
-    if len(target_keys) > MAX_TARGETS:
-        raise ValueError(f"Program exceeds the {MAX_TARGETS}-target HSTU limit.")
+    if len(target_keys) > space.max_targets:
+        raise ValueError(f"Program exceeds the configured limit of {space.max_targets} source targets.")
     for intervention, primitive in zip(program.interventions, primitives, strict=True):
         if intervention.parameters.keys() != primitive.parameters.keys():
             raise ValueError(f"Parameter names differ from {primitive.primitive_id}'s declared contract.")
@@ -179,8 +181,11 @@ def catalog_key(task_id, source_sha256):
 
 
 class MechSpaceProvider:
-    def __init__(self, services):
+    def __init__(self, services: MethodServices):
         self.services = services
+        qualified_key = "retrieve_knowledge.mech_space"
+        key = qualified_key if qualified_key in services.config.method_configs else "mech_space"
+        self.config = services.method_config(key, MechSpaceConfig)
 
     def __call__(self, request: KnowledgeInput) -> KnowledgeBundle:
         ctx = request.ctx
@@ -189,12 +194,12 @@ class MechSpaceProvider:
         key = catalog_key(scenario.task_id, digest)
         raw = self.services.store.get(key)
         if raw is None:
-            evidence = source_evidence(scenario)
+            evidence = source_evidence(self.services.adapter, scenario)
             if not evidence:
                 raise InvalidProposalAction("MechSpace requires an editable Python source anchor.")
             payload = {
                 "task": scenario.task_id, "goal": scenario.goal, "constraints": request.scope.constraints,
-                "editable_source": list(evidence.values()), "max_mutation_targets": MAX_TARGETS,
+                "editable_source": list(evidence.values()), "max_mutation_targets": self.config.max_targets,
             }
             draft_key = f"{key}:draft"
             raw_draft = self.services.store.get(draft_key)
@@ -222,10 +227,12 @@ class MechSpaceProvider:
                     "Return one JSON object. Do not add primitives, broaden scope, or change the supplied IDs."
                 ),
             }, CatalogReview, CatalogReview)
-            space = assemble_catalog(draft, review, set(evidence), digest)
+            space = assemble_catalog(draft, review, set(evidence), digest, self.config.max_targets)
             self.services.store.put_once(key, space.model_dump(mode="json"))
             raw = self.services.store.get(key)
         space = MechanismSpace.model_validate(raw)
+        if space.max_targets != self.config.max_targets:
+            raise ValueError("The stored MechSpace belongs to a different source-target limit.")
         write_json(ctx.run_dir / "mechanism_space.json", space)
         return KnowledgeBundle(diagnostics=[ResearchFeedback(
             kind="recrsi_mechanism_space", summary=f"{len(space.primitives)} reviewed source primitives.",

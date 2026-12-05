@@ -57,26 +57,33 @@ class ProposalModule:
                    method=identity, scope_id=f"{request.ctx.round_id}:plan_action_repair")
         return validate(PlanDetails.model_validate(raw))
 
-    def run(self, ctx: ResearchContext, *, count=None, guidance=None) -> ExperimentPlan:
+    def run(self, ctx: ResearchContext, *, count: int | None = None,
+            constraints: tuple[str, ...] | list[str] = ()) -> ExperimentPlan:
         if ctx.plan_revision or ctx.revision_of or ctx.revision_reason:
             raise ValueError("A new proposal requires a new research round.")
         scope = self.resolve_scope.run(ScopeInput(ctx))
-        if guidance:
-            scope = scope.model_copy(update={"constraints": [*scope.constraints, guidance]})
+        if constraints:
+            scope = scope.model_copy(update={"constraints": [*scope.constraints, *constraints]})
         knowledge = self.retrieve_knowledge.run(KnowledgeInput(ctx, scope))
         proposals = self.generate_proposals.run(GenerateInput(
             ctx, scope, knowledge, self.services.config.proposal_count if count is None else count,
         ))
         selection = self.select_proposal.run(SelectInput(ctx, proposals, knowledge))
         proposal = next(candidate for candidate in proposals.proposals if candidate.proposal_id == selection.proposal_id)
+        measured_plan = self.services.store.get(f"selected_formal_plan:{ctx.round_id}:{selection.proposal_id}")
+        if measured_plan is not None:
+            plan = ExperimentPlan.model_validate(measured_plan)
+            if (plan.proposal != proposal or plan.round_id != ctx.round_id or plan.kind != "formal"
+                    or plan.parent_id != (ctx.champion.experiment_id if ctx.champion else None)
+                    or plan.protocol_id != ctx.scenario.protocol_id):
+                raise ValueError("Selected formal experiment does not match its proposal, parent or protocol")
+            directory = ctx.run_dir / "rounds" / ctx.round_id
+            write_json(directory / "proposal.json", {"candidates": proposals.model_dump(mode="json"),
+                                                      "selection": selection.model_dump(mode="json")})
+            write_json(directory / "plan.json", plan)
+            return plan
         request = PlanInput(ctx, proposal, scope, knowledge, selection)
         details = self.build_plan.run(request)
-        if self.services.config.dualevolve:
-            formal = ctx.scenario.execution
-            fixed_fields = ("max_optimizer_steps", "max_epochs", "max_evaluation_users",
-                            "training_user_limit", "initialization", "timeout_seconds")
-            controls = {field: getattr(formal, field) for field in fixed_fields}
-            details = details.model_copy(update={"execution": details.execution.model_copy(update=controls)})
         if proposal.action and ctx.scenario.source_mode != "source":
             normalize = getattr(self.services.adapter, "normalize_action", None)
             if ctx.scenario.source_mode != "source" and normalize and details.changes:

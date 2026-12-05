@@ -9,7 +9,7 @@ from typing import Any, Callable, ClassVar, Generic, Literal, Protocol, TypeVar
 import hashlib
 import json
 from openrse.contracts import AgentTask, AgentTaskResult, AppConfig, CommandSpec, ExperimentPlan, ExperimentResult, MethodsConfig, ResearchContext
-from openrse.runtime.budget import call_context
+from openrse.runtime.budget import FEEDBACK_STEPS, call_context, register_feedback_method
 from openrse.runtime.harnesses import HarnessRegistry, capability
 from openrse.runtime.jobs import CommandOutcome
 from openrse.store import RunStore
@@ -45,6 +45,38 @@ class MethodServices:
     adapter: TaskAdapter | None = None
     run_experiment: Callable[[ExperimentPlan, ResearchContext], ExperimentResult] | None = None
 
+    def method_config(self, key: str, model: type[T] | None = None) -> T | dict[str, Any]:
+        raw = self.config.method_configs.get(key, {})
+        return model.model_validate(raw) if model is not None else dict(raw)
+
+
+@dataclass(frozen=True)
+class RoundDirective:
+    ctx: ResearchContext
+    proposal_count: int | None = None
+    constraints: tuple[str, ...] = ()
+
+
+class SearchPolicy(Protocol):
+    def prepare_round(self, ctx: ResearchContext, round_number: int) -> RoundDirective: ...
+    def allow_subexperiment(self, plan: ExperimentPlan, ctx: ResearchContext) -> bool: ...
+    def on_no_proposal(self, ctx: ResearchContext, round_number: int) -> ExperimentResult | None: ...
+    def settle_trial(self, ctx: ResearchContext, result: ExperimentResult, round_number: int) -> None: ...
+    def should_stop(self, round_number: int) -> str | None: ...
+
+
+@dataclass(frozen=True)
+class PolicySpec:
+    policy_id: str
+    version: str
+    description: str
+    factory: Callable[[MethodServices], SearchPolicy] | None = None
+    kind: Literal["atomic", "alias"] = "atomic"
+    target: str | None = None
+    config_type: type[BaseModel] | None = None
+    config_key: str | None = None
+    validator: Callable[[AppConfig, set[str]], None] | None = None
+
 
 class StepMethod(Protocol[I, O]):
     def __call__(self, request: I) -> O: ...
@@ -79,6 +111,11 @@ class MethodSpec:
     status: Literal["implemented", "planned"] = "implemented"
     kind: Literal["atomic", "alias", "composite"] = "atomic"
     components: tuple[str, ...] = ()
+    capability: Literal["program", "reason", "code"] = "program"
+    budget_group: Literal["implementation", "feedback"] | None = None
+    config_type: type[BaseModel] | None = None
+    config_key: str | None = None
+    validator: Callable[[AppConfig, set[str]], None] | None = None
 
 
 class MethodRegistry:
@@ -87,6 +124,7 @@ class MethodRegistry:
         self._methods: dict[tuple[str, str], MethodSpec] = {}
         self._combiners: dict[str, Callable] = {}
         self._combiner_versions: dict[str, str] = {}
+        self._policies: dict[str, PolicySpec] = {}
 
     def _add(self, spec: MethodSpec) -> MethodRegistry:
         if spec.step not in MethodsConfig.model_fields:
@@ -97,17 +135,81 @@ class MethodRegistry:
         if key in self._methods and self._methods[key].status != "planned":
             raise ValueError(f"Method already registered: {spec.step}/{spec.method_id}")
         self._methods[key] = spec
+        if spec.kind == "atomic":
+            self.harnesses.register_method(spec.step, spec.method_id, spec.capability,
+                                           budget_group=spec.budget_group)
+            if spec.budget_group == "feedback":
+                register_feedback_method(spec.step, spec.method_id)
         return self
 
     def register(self, name: str, method_id: str, factory: Callable | None = None, *,
                  version: str = "1", description: str = "",
-                 status: Literal["implemented", "planned"] | None = None) -> MethodRegistry:
+                 status: Literal["implemented", "planned"] | None = None,
+                 capability: Literal["program", "reason", "code"] | None = None,
+                 budget_group: Literal["implementation", "feedback"] | None = None,
+                 config_type: type[BaseModel] | None = None,
+                 config_key: str | None = None,
+                 validator: Callable[[AppConfig, set[str]], None] | None = None) -> MethodRegistry:
+        from openrse.runtime.harnesses import capability as default_capability
         status = status or ("implemented" if factory is not None else "planned")
         if status not in ("implemented", "planned"):
             raise ValueError("Invalid method implementation status.")
         if status == "implemented" and not callable(factory):
             raise ValueError("Implemented methods require a callable factory.")
-        return self._add(MethodSpec(name, method_id, version, description, factory, status))
+        resolved_capability = capability or default_capability(name, method_id)
+        if resolved_capability not in ("program", "reason", "code"):
+            raise ValueError(f"Invalid method capability: {resolved_capability}")
+        resolved_budget_group = budget_group
+        if resolved_budget_group is None and resolved_capability == "reason" and name in FEEDBACK_STEPS:
+            resolved_budget_group = "feedback"
+        if resolved_budget_group not in (None, "implementation", "feedback"):
+            raise ValueError(f"Invalid method budget group: {resolved_budget_group}")
+        return self._add(MethodSpec(
+            name, method_id, version, description, factory, status,
+            capability=resolved_capability, budget_group=resolved_budget_group,
+            config_type=config_type, config_key=config_key, validator=validator,
+        ))
+
+    def register_policy(self, policy_id: str, factory: Callable[[MethodServices], SearchPolicy], *,
+                        version: str = "1", description: str = "",
+                        config_type: type[BaseModel] | None = None,
+                        config_key: str | None = None,
+                        validator: Callable[[AppConfig, set[str]], None] | None = None) -> MethodRegistry:
+        if not policy_id.strip() or not version.strip() or not callable(factory):
+            raise ValueError("Search policies require a nonempty ID, version and callable factory.")
+        if policy_id in self._policies:
+            raise ValueError(f"Search policy already registered: {policy_id}")
+        self._policies[policy_id] = PolicySpec(
+            policy_id, version, description, factory, kind="atomic",
+            config_type=config_type, config_key=config_key, validator=validator,
+        )
+        return self
+
+    def register_policy_alias(self, policy_id: str, target: str, *,
+                              version: str = "1", description: str = "") -> MethodRegistry:
+        if not policy_id.strip() or not target.strip() or not version.strip():
+            raise ValueError("Search policy aliases require nonempty IDs and version.")
+        if policy_id in self._policies:
+            raise ValueError(f"Search policy already registered: {policy_id}")
+        self._policies[policy_id] = PolicySpec(policy_id, version, description, kind="alias", target=target)
+        return self
+
+    def resolve_policy(self, policy_id: str, ancestors: tuple[str, ...] = ()) -> PolicySpec:
+        if policy_id in ancestors:
+            raise ValueError(f"Search policy alias cycle: {policy_id}")
+        spec = self._policies.get(policy_id)
+        if spec is None:
+            if policy_id in ("default", "greedy") and not self._policies:
+                from openrse.orchestrator import GreedySearchPolicy
+                return PolicySpec("greedy", "1", "Default single-parent greedy promotion policy.", GreedySearchPolicy)
+            raise ValueError(f"Unknown search policy: {policy_id}")
+        if spec.kind == "alias":
+            return self.resolve_policy(spec.target, (*ancestors, policy_id))
+        return spec
+
+    def bind_policy(self, policy_id: str, services: MethodServices) -> SearchPolicy:
+        spec = self.resolve_policy(policy_id)
+        return spec.factory(services)
 
     def set_combiner(self, name: str, combine: Callable, *, version: str = "1") -> MethodRegistry:
         """combine(request, typed_outputs) -> the same step output type."""
@@ -199,7 +301,8 @@ class MethodRegistry:
                 default="mini_swe" if services.config.model.backend == "litellm" else "direct_llm")
             implementation = None
             if name is not None:
-                _, factory = self.harnesses.factories[name, capability(spec.step, spec.method_id)]
+                needed = self.harnesses.method_capability(spec.step, spec.method_id)
+                _, factory = self.harnesses.factories[name, needed]
             else:
                 implementation = spec.factory(services)
                 if not callable(implementation):
@@ -264,11 +367,12 @@ class MethodRegistry:
             name = self.harnesses.resolve(step, method, config.harnesses,
                 default="mini_swe" if config.model.backend == "litellm" else "direct_llm")
             if name:
+                needed = self.harnesses.method_capability(step, method)
                 item["model_backend"] = config.model.backend
-                item["harness"] = {"id": name, "version": self.harnesses.factories[name, capability(step, method)][0]}
+                item["harness"] = {"id": name, "version": self.harnesses.factories[name, needed][0]}
                 if name == "mini_swe":
                     import hashlib
-                    role = ("reasoner" if capability(step,method)=="reason" else
+                    role = ("reasoner" if needed=="reason" else
                             "repo_analyzer" if step=="analyze_repository" else "implementer")
                     prompt = Path(__file__).parent / "prompts/roles" / (role+".md")
                     item["harness"]["prompt_sha256"] = hashlib.sha256(prompt.read_bytes()).hexdigest()
@@ -276,11 +380,39 @@ class MethodRegistry:
             visit(item)
         if set(config.harnesses) - leaves:
             raise ValueError("Harness override must target a selected atomic method.")
+        policy_spec = self.resolve_policy(config.search_policy)
+        allowed_config_keys: set[str] = set()
+        if policy_spec.config_type is not None:
+            key = policy_spec.config_key or policy_spec.policy_id
+            allowed_config_keys.add(key)
+            policy_spec.config_type.model_validate(config.method_configs.get(key, {}))
+        elif policy_spec.config_key:
+            allowed_config_keys.add(policy_spec.config_key)
+        for leaf in sorted(leaves):
+            step_name, method_name = leaf.split(".", 1)
+            leaf_spec = self._methods[step_name, method_name]
+            if leaf_spec.config_type is not None:
+                key = leaf_spec.config_key or leaf_spec.method_id
+                allowed_config_keys.update({key, leaf})
+                raw_cfg = config.method_configs.get(leaf, config.method_configs.get(key, {}))
+                leaf_spec.config_type.model_validate(raw_cfg)
+            elif leaf_spec.config_key:
+                allowed_config_keys.update({leaf_spec.config_key, leaf})
+        unknown_configs = set(config.method_configs) - allowed_config_keys
+        if unknown_configs:
+            raise ValueError(f"Unrecognized or unselected method_configs keys: {sorted(unknown_configs)}")
         scenario = config.scenario
         if (config.probe_selection == "implementation" and "select_proposal.probe_screening" in leaves
                 and scenario.source_mode != "source"):
             raise ValueError("Selecting a measured implementation requires source mode")
         validate_task_selection(config, leaves)
+        if policy_spec.validator is not None:
+            policy_spec.validator(config, leaves)
+        for leaf in sorted(leaves):
+            step_name, method_name = leaf.split(".", 1)
+            leaf_spec = self._methods[step_name, method_name]
+            if leaf_spec.validator is not None:
+                leaf_spec.validator(config, leaves)
         if not baseline_only:
             from openrse.config import validate_inputs
             validate_inputs(config, leaves, checkpoint_from_prior=checkpoint_from_prior)
@@ -363,10 +495,19 @@ def build_registry() -> MethodRegistry:
     from openrse.proposal.methods import register_methods as register_proposal
     from openrse.execution.methods import register_methods as register_execution
     from openrse.evolution.methods import register_methods as register_evolution
+    from openrse.orchestrator import GreedySearchPolicy
     registry = MethodRegistry()
     register_proposal(registry)
     register_execution(registry)
     register_evolution(registry)
+    registry.register_policy(
+        "greedy", GreedySearchPolicy, version="1",
+        description="Single-parent greedy hill-climbing with deterministic pre-evolution settlement.",
+    )
+    registry.register_policy_alias(
+        "default", "greedy", version="1",
+        description="Use the default greedy search and promotion policy.",
+    )
     return registry
 
 

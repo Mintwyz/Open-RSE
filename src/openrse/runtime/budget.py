@@ -291,6 +291,26 @@ class BudgetLedger:
         return max(0, remaining)
 
 
+FEEDBACK_STEPS: dict[str, tuple[list[str], set[str]]] = {
+    "analyze_result": (["effect_analysis", "hypothesis_analysis"], {"hypothesis_analysis"}),
+    "select_evidence": (["result_feedback", "process_feedback"], set()),
+    "distill_experience": (["reflective_summary"], {"reflective_summary", "reusable_methods"}),
+    "apply_update": (["context_memory"], set()),
+}
+
+
+def register_feedback_method(step: str, method_id: str) -> None:
+    if step not in FEEDBACK_STEPS:
+        raise ValueError(f"Feedback budget group applies only to post-evaluation steps, got: {step}")
+    FEEDBACK_STEPS[step][1].add(method_id)
+
+
+def is_feedback_method(step: str, method_id: str) -> bool:
+    return method_id in FEEDBACK_STEPS.get(step, ([], set()))[1] or (
+        step == "analyze_result" and method_id == "segment_diagnostics"
+    )
+
+
 def completion_groups(config, request, *, purpose="implementation", kind=None):
     """Only the remaining selected checks and LLM feedback need a reserve."""
     plan = getattr(request, "plan", None)
@@ -309,10 +329,9 @@ def completion_groups(config, request, *, purpose="implementation", kind=None):
             if stage in kinds and (purpose != "check" or kind == "intent" and stage == "mechanism"):
                 groups.append(stage)
     remaining_feedback = []
-    for step, defaults, names in (
-            ("analyze_result", ["hypothesis_analysis"], {"hypothesis_analysis"}),
-            ("distill_experience", ["reflective_summary"], {"reflective_summary", "mechanism_feedback", "reusable_methods"}),
-        ):
+    for step, (defaults, names) in FEEDBACK_STEPS.items():
+        if not names:
+            continue
         selected = getattr(config.methods, step)
         selected = [selected] if isinstance(selected, str) else selected
         expanded = [item for value in selected for item in (defaults if value == "default" else [value])]

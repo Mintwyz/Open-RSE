@@ -9,8 +9,12 @@ from typing import Literal
 
 from pydantic import Field
 
-from openrse.contracts import Contract, UpdateReceipt
+from openrse.evolution.interfaces import UpdateInput
+from openrse.methods import MethodServices
+
+from openrse.contracts import AppConfig, Contract, UpdateReceipt
 from openrse.evolution.methods.updates import publish
+from openrse.evolution.methods.dualevolve_policy import DualEvolveConfig, POLICY_ID
 from openrse.runtime.llm import ApiRequestError
 
 
@@ -244,14 +248,19 @@ def _redirect(rules, boundary, directions):
     return rules
 
 
+def validate_dualevolve_orchestration(config: AppConfig, leaves: set[str]) -> None:
+    if config.search_policy != POLICY_ID:
+        raise ValueError("DualEvolve orchestration requires settled candidate groups from its search policy.")
+
+
 class DualEvolveOrchestration:
-    def __init__(self, services):
+    def __init__(self, services: MethodServices):
         self.services = services
 
-    def __call__(self, request):
+    def __call__(self, request: UpdateInput) -> UpdateReceipt:
         services = self.services
         step = int(request.ctx.round_id)
-        config = services.config.dualevolve
+        config = services.method_config(POLICY_ID, DualEvolveConfig)
         width = len(config.beam_widths)
         if step % width:
             return UpdateReceipt(after_version=request.ctx.memory_version)
@@ -261,6 +270,8 @@ class DualEvolveOrchestration:
         if boundary is None:
             raise ValueError("Outer evolution requires the completed inner lineage.")
         previous = store.get("dualevolve:outer", {})
+        if previous.get("group") == group:
+            return publish(request, "dualevolve_orchestration", previous)
         if previous.get("group", 0) + 1 != group:
             raise ValueError("DualEvolve must grade its outer rounds in order.")
         subjects, trace = _trace(store, boundary)

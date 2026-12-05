@@ -229,17 +229,13 @@ export function ExperimentBuilder({ open, onClose, onStarted, locale }: Experime
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[3px]"
       onClick={onClose}
     >
       <form
         onSubmit={handleStart}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[920px] h-full flex flex-col border-l shadow-2xl animate-fade-in"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-strong)',
-        }}
+        className="modal-surface w-full max-w-[920px] h-full flex flex-col border-l animate-fade-in"
       >
         {/* Top Drawer Header */}
         <div
@@ -509,8 +505,76 @@ export function ExperimentBuilder({ open, onClose, onStarted, locale }: Experime
               )}
 
               {activeTab === 'methods' && (
-                <div className="space-y-6">
-                  <p className="text-[13px]" style={{ color: 'var(--ink-muted)' }}>
+                <div className="space-y-5">
+                  {/* Interactive Mini 13-Node Pipeline Map (unifies visual language with main stage!) */}
+                  <div
+                    className="rounded-xl border p-3.5 space-y-2.5"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-hairline)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-[11.5px]">
+                      <span className="font-semibold" style={{ color: 'var(--ink-secondary)' }}>
+                        {locale === 'en' ? '13-Step Pipeline Map (click to jump)' : '13 步流水线总览（点击直达配置）'}
+                      </span>
+                      <span style={{ color: 'var(--ink-muted)' }}>
+                        {
+                          Object.values(methodSelections).filter(
+                            (v) => Array.isArray(v) || (v && v !== 'default'),
+                          ).length
+                        }{' '}
+                        {locale === 'en' ? 'customized' : '项非默认实例'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                      {DEFAULT_PHASES.flatMap((ph) => ph.nodes).map(([sId, fallback], idx) => {
+                        const sel = methodSelections[sId]
+                        const customized = Array.isArray(sel) || (Boolean(sel) && sel !== 'default')
+                        return (
+                          <div key={sId} className="flex items-center shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                document
+                                  .getElementById(`builder-step-${sId}`)
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                              }}
+                              title={`${idx + 1}. ${stepI18n[sId] || fallback}`}
+                              className="w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-mono-num font-bold transition-transform hover:scale-110 cursor-pointer"
+                              style={{
+                                backgroundColor: customized
+                                  ? 'var(--status-success-bg)'
+                                  : 'var(--bg-surface-solid)',
+                                borderColor: customized
+                                  ? 'var(--status-success-border)'
+                                  : 'var(--border-strong)',
+                                color: customized
+                                  ? 'var(--status-success-fg)'
+                                  : 'var(--ink-secondary)',
+                              }}
+                            >
+                              {idx + 1}
+                            </button>
+                            {idx < 12 && (
+                              <span
+                                className="w-2.5 h-[1.5px]"
+                                style={{
+                                  backgroundColor:
+                                    idx === 4 || idx === 9
+                                      ? 'var(--border-strong)'
+                                      : 'var(--border-hairline)',
+                                }}
+                              />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-[12.5px]" style={{ color: 'var(--ink-muted)' }}>
                     {t.methodsIntro}
                   </p>
                   {DEFAULT_PHASES.map((phase, idx) => (
@@ -546,7 +610,8 @@ export function ExperimentBuilder({ open, onClose, onStarted, locale }: Experime
                           return (
                             <div
                               key={stepId}
-                              className="p-3.5 grid grid-cols-1 md:grid-cols-[190px_1fr] gap-3 items-start"
+                              id={`builder-step-${stepId}`}
+                              className="p-3.5 grid grid-cols-1 md:grid-cols-[190px_1fr] gap-3 items-start scroll-mt-16"
                             >
                               <div>
                                 <div className="text-[13.5px] font-semibold" style={{ color: 'var(--ink-primary)' }}>
@@ -873,10 +938,10 @@ export function ExperimentBuilder({ open, onClose, onStarted, locale }: Experime
             <button
               type="submit"
               disabled={startBusy || loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--accent)',
-                color: '#ffffff',
+                color: 'var(--accent-fg)',
               }}
             >
               <Play className="w-3.5 h-3.5 fill-current" />

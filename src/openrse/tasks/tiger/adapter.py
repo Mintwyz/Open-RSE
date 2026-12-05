@@ -94,6 +94,49 @@ class TigerTaskAdapter:
         files = ["checkpoint.pt", "protocol.json", "validation.npz", "metrics.json"]
         return files + ["truth.npz"] if getattr(self, "source_mode", False) else files
 
+    def source_layout(self, scenario):
+        mode = "retrain" if scenario.training_mode == "retrain" else "fixed_checkpoint"
+        if scenario.source_mode == "source":
+            from openrse.tasks.autorse.source import RESERVED
+            return {
+                "source_mode": True,
+                "editable_paths": list(scenario.editable_paths or ["."]),
+                "protected_paths": ["train.py"] if mode == "fixed_checkpoint" else [],
+                "reserved_directories": sorted(RESERVED),
+            }
+        return {
+            "source_mode": False,
+            "editable_paths": sorted(EDITABLE),
+            "protected_paths": ["train.py"],
+            "reserved_directories": [],
+        }
+
+    def editable_files(self, scenario, workspace=None, *, suffixes=None):
+        from openrse.tasks.autorse.source import RESERVED, files as workspace_files
+        root = Path(workspace if workspace is not None else scenario.repository).resolve()
+        allowed_suffixes = set(suffixes) if suffixes is not None else {".py", ".json", ".yaml", ".yml"}
+        if scenario.source_mode != "source":
+            return {
+                name: root / name
+                for name in sorted(EDITABLE)
+                if (root / name).is_file() and Path(name).suffix in allowed_suffixes
+            }
+        mode = "retrain" if scenario.training_mode == "retrain" else "fixed_checkpoint"
+        paths = scenario.editable_paths
+        result = {}
+        for name, path in sorted(workspace_files(root).items()):
+            parts = Path(name).parts
+            if any(part.startswith(".") or part in RESERVED for part in parts):
+                continue
+            if mode == "fixed_checkpoint" and name == "train.py":
+                continue
+            if paths and "." not in paths and not allowed(name, paths):
+                continue
+            if path.suffix not in allowed_suffixes:
+                continue
+            result[name] = path
+        return result
+
     def validate_changes(self, parent, workspace):
         before, after = source_snapshot(parent), source_snapshot(workspace)
         if getattr(self, "source_mode", False):

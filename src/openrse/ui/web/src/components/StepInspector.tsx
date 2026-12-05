@@ -12,6 +12,10 @@ import {
   Clock,
   Search,
   Sparkles,
+  PanelRightClose,
+  PanelRightOpen,
+  Award,
+  ArrowRight,
 } from 'lucide-react'
 import type { WorkflowEvent, WorkflowSnapshot } from '../types'
 import {
@@ -39,6 +43,8 @@ interface StepInspectorProps {
   onTabChange: (tab: InspectorTab) => void
   onPreviewArtifact: (path: string) => void
   locale: Locale
+  collapsed?: boolean
+  onToggleCollapse?: () => void
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -601,21 +607,21 @@ function EditorialValue({
           </div>
         ))}
 
-        {/* Compact key-value hairline table */}
+        {/* Compact key-value hairline table (softly muted inside recessed inspector) */}
         {scalarEntries.length > 0 && (
           <div
             className="divide-y rounded-xl border px-3"
             style={{
-              backgroundColor: 'var(--bg-surface)',
+              backgroundColor: 'var(--bg-subtle)',
               borderColor: 'var(--border-hairline)',
             }}
           >
             {scalarEntries.map(([k, v]) => (
-              <div key={k} className="py-2 flex items-baseline justify-between gap-3 text-[12.5px]">
+              <div key={k} className="py-2 flex items-baseline justify-between gap-2 text-[12px]">
                 <span className="shrink-0" style={{ color: 'var(--ink-muted)' }}>
                   {humanizeKey(k, locale)}
                 </span>
-                <span className="text-right min-w-0 break-words">
+                <span className="text-right min-w-0 break-all" style={{ color: 'var(--ink-secondary)' }}>
                   <EditorialScalar value={v} fieldKey={k} locale={locale} />
                 </span>
               </div>
@@ -881,6 +887,182 @@ function EventTimeline({ events, locale }: { events: WorkflowEvent[]; locale: Lo
   )
 }
 
+/**
+ * Tailored Spotlight Cards for high-value steps (Proposals, Selection, Result Analysis, Self-Evolution)
+ */
+function DomainSpotlight({
+  node,
+  output,
+  input,
+  metric,
+  locale,
+}: {
+  node: string
+  output: unknown
+  input: unknown
+  metric: string
+  locale: Locale
+}) {
+  const out = isPlainObject(output) ? output : null
+  const inp = isPlainObject(input) ? input : null
+  if (!out) return null
+
+  // 1) Select Proposal Spotlight: highlight winning proposal + sibling candidates
+  if (node === 'select_proposal' && typeof out.proposal_id === 'string') {
+    const selectedId = out.proposal_id
+    const allProposals = Array.isArray(inp?.proposals)
+      ? (inp!.proposals as unknown[]).filter(isPlainObject)
+      : []
+    const winner = allProposals.find((p) => p.proposal_id === selectedId)
+    return (
+      <div
+        className="rounded-xl border p-3.5 space-y-2.5"
+        style={{
+          backgroundColor: 'var(--status-success-bg)',
+          borderColor: 'var(--status-success-border)',
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold"
+            style={{ color: 'var(--status-success-fg)' }}
+          >
+            <Award className="w-3.5 h-3.5" />
+            {locale === 'en' ? 'Selected Proposal' : '入选方案'} ·{' '}
+            <code className="font-mono-num">{selectedId}</code>
+          </span>
+          {winner && typeof winner.change_object === 'string' && (
+            <span
+              className="text-[10.5px] font-mono-num px-1.5 py-0.2 rounded border"
+              style={{
+                backgroundColor: 'var(--bg-surface-solid)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              {winner.change_object}
+            </span>
+          )}
+        </div>
+        {winner && typeof winner.hypothesis === 'string' && (
+          <ProseText text={winner.hypothesis} limit={220} locale={locale} />
+        )}
+      </div>
+    )
+  }
+
+  // 2) Analyze Result Spotlight: verdict + primary metric delta card
+  if (node === 'analyze_result') {
+    const verdict = typeof out.hypothesis_verdict === 'string' ? out.hypothesis_verdict : null
+    const passed = typeof out.checks_passed === 'boolean' ? out.checks_passed : null
+    const deltaObj = isPlainObject(out.metric_delta) ? out.metric_delta : null
+    const mainDelta =
+      deltaObj && typeof deltaObj[metric] === 'number' ? (deltaObj[metric] as number) : null
+
+    if (!verdict && passed === null && mainDelta === null) return null
+
+    const positive = mainDelta !== null && mainDelta > 0
+    return (
+      <div
+        className="rounded-xl border p-3.5 space-y-2"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {verdict && (
+              <span
+                className="text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                {humanizeToken(verdict)}
+              </span>
+            )}
+            {passed !== null && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md"
+                style={{
+                  backgroundColor: passed ? 'var(--status-success-bg)' : 'var(--status-error-bg)',
+                  color: passed ? 'var(--status-success-fg)' : 'var(--status-error-fg)',
+                }}
+              >
+                {passed ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <XCircle className="w-3 h-3" />
+                )}
+                {passed
+                  ? locale === 'en'
+                    ? 'Checks Valid'
+                    : '验证有效'
+                  : locale === 'en'
+                    ? 'Checks Failed'
+                    : '验证未通过'}
+              </span>
+            )}
+          </div>
+
+          {mainDelta !== null && (
+            <span
+              className="text-[12px] font-mono-num font-bold px-2 py-0.5 rounded-md"
+              style={{
+                backgroundColor: positive ? 'var(--status-success-bg)' : 'var(--status-error-bg)',
+                color: positive ? 'var(--status-success-fg)' : 'var(--status-error-fg)',
+              }}
+            >
+              {mainDelta > 0 ? '+' : ''}
+              {mainDelta.toFixed(6)}
+            </span>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // 3) Apply Update Spotlight: version bump receipt
+  if (
+    node === 'apply_update' &&
+    (out.before_version !== undefined || out.after_version !== undefined)
+  ) {
+    return (
+      <div
+        className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+        }}
+      >
+        <span className="text-[12px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
+          {locale === 'en' ? 'Policy / Memory State' : '研究模型与记忆版本'}
+        </span>
+        <span
+          className="inline-flex items-center gap-1.5 font-mono-num text-[12.5px] font-semibold"
+          style={{ color: 'var(--ink-primary)' }}
+        >
+          <span>v{String(out.before_version ?? 0)}</span>
+          <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--ink-muted)' }} />
+          <span
+            className="px-1.5 py-0.2 rounded"
+            style={{
+              backgroundColor: 'var(--status-success-bg)',
+              color: 'var(--status-success-fg)',
+            }}
+          >
+            v{String(out.after_version ?? '—')}
+          </span>
+        </span>
+      </div>
+    )
+  }
+
+  return null
+}
+
 function ArtifactsBrowser({
   links,
   onPreviewArtifact,
@@ -1007,6 +1189,8 @@ export function StepInspector({
   onTabChange,
   onPreviewArtifact,
   locale,
+  collapsed = false,
+  onToggleCollapse,
 }: StepInspectorProps) {
   const [showRawJson, setShowRawJson] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1057,68 +1241,159 @@ export function StepInspector({
     { key: 'output', label: t.tabOutput },
     { key: 'input', label: t.tabInput },
     { key: 'events', label: t.tabEvents, count: stepEvents.length },
-    { key: 'checkpoint', label: t.tabMethod },
-    { key: 'artifacts', label: t.tabArtifacts, count: links.length },
+    { key: 'artifacts', label: locale === 'en' ? 'Files' : t.tabArtifacts, count: links.length },
   ]
+
+  if (collapsed && onToggleCollapse) {
+    return (
+      <aside
+        className="glass-rail w-12 shrink-0 flex flex-col items-center py-3 gap-2.5 border-l h-full select-none"
+        style={{
+          borderColor: 'var(--border-hairline)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          title={locale === 'en' ? 'Expand step inspector' : '展开步骤详情栏'}
+          className="p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+          style={{ color: 'var(--ink-secondary)' }}
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+
+        <div
+          className="w-6 h-px"
+          style={{ backgroundColor: 'var(--border-hairline)' }}
+        />
+
+        <div
+          className="text-[10.5px] font-mono-num font-semibold px-1.5 py-0.5 rounded"
+          style={{ backgroundColor: 'var(--bg-hover)', color: 'var(--ink-secondary)' }}
+          title={localizedStepTitle}
+        >
+          {snapshot.number === 0 ? 'B' : `R${snapshot.number}`}
+        </div>
+
+        {/* Quick-jump icons that expand directly into Output / Events / Files */}
+        <button
+          type="button"
+          onClick={() => {
+            onTabChange('output')
+            onToggleCollapse()
+          }}
+          title={`${t.tabOutput} · ${localizedStepTitle}`}
+          className="p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+          style={{ color: activeTab === 'output' ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onTabChange('events')
+            onToggleCollapse()
+          }}
+          title={`${t.tabEvents} (${stepEvents.length})`}
+          className="p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+          style={{ color: activeTab === 'events' ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
+        >
+          <Activity className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onTabChange('artifacts')
+            onToggleCollapse()
+          }}
+          title={`${t.tabArtifacts} (${links.length})`}
+          className="p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+          style={{ color: activeTab === 'artifacts' ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
+        >
+          <FileText className="w-3.5 h-3.5" />
+        </button>
+      </aside>
+    )
+  }
 
   return (
     <aside
-      className="flex flex-col h-full border-l overflow-hidden"
+      className="glass-rail flex flex-col h-full border-l overflow-hidden"
       style={{
-        backgroundColor: 'var(--bg-subtle)',
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {/* Clean Inspector Header */}
+      {/* Quiet Frosted Inspector Header */}
       <div
         className="px-4 pt-3.5 pb-0 border-b shrink-0"
         style={{
-          backgroundColor: 'var(--bg-surface)',
+          backgroundColor: 'var(--bg-subtle)',
           borderColor: 'var(--border-hairline)',
         }}
       >
         <div className="flex items-center justify-between gap-2 mb-1">
-          <span
-            className="text-[10.5px] font-mono-num uppercase tracking-[0.12em]"
-            style={{ color: 'var(--ink-muted)' }}
-          >
-            {t.inspectorEyebrow} · {snapshot.number === 0 ? 'BASELINE' : `R${snapshot.number}`}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title={locale === 'en' ? 'Collapse step inspector' : '收起步骤详情栏'}
+                className="p-1 -ml-1 rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                <PanelRightClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <span
+              className="text-[10px] font-mono-num uppercase tracking-[0.12em] truncate"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              {t.inspectorEyebrow} · {snapshot.number === 0 ? 'BASELINE' : `R${snapshot.number}`}
+            </span>
+          </div>
           <StatusPill status={stepStatus} locale={locale} compact />
         </div>
 
         <h2
-          className="font-display text-[17px] font-semibold tracking-tight"
-          style={{ color: 'var(--ink-primary)' }}
+          className="font-display text-[15.5px] font-semibold tracking-tight"
+          style={{ color: 'var(--ink-secondary)' }}
         >
           {localizedStepTitle}
         </h2>
 
-        {/* One-line quick meta strip: method + duration */}
-        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
+        {/* One-line quick meta strip: node + clickable Method pill + duration */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
           <code className="font-mono-num">{detail.node}</code>
-          {methodDisplay && (
-            <>
-              <span>·</span>
-              <span className="inline-flex items-center gap-1" style={{ color: 'var(--ink-secondary)' }}>
-                <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-                {methodDisplay}
-              </span>
-            </>
-          )}
+          <span>·</span>
+          <button
+            type="button"
+            onClick={() => onTabChange(activeTab === 'checkpoint' ? 'output' : 'checkpoint')}
+            title={locale === 'en' ? 'Inspect method & checkpoint details' : '查看方法与检查点详情'}
+            className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded border transition-colors cursor-pointer hover:border-[var(--accent)]"
+            style={{
+              backgroundColor: activeTab === 'checkpoint' ? 'var(--accent-soft)' : 'transparent',
+              borderColor: activeTab === 'checkpoint' ? 'var(--accent-border)' : 'var(--border-hairline)',
+              color: activeTab === 'checkpoint' ? 'var(--accent)' : 'var(--ink-secondary)',
+            }}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{methodDisplay || t.tabMethod}</span>
+          </button>
           {stepDurationSec !== null && (
             <>
               <span>·</span>
               <span className="inline-flex items-center gap-1 font-mono-num">
-                <Clock className="w-3 h-3" />
+                <Clock className="w-3 h-3 opacity-70" />
                 {formatHumanDuration(stepDurationSec)}
               </span>
             </>
           )}
         </div>
 
-        {/* Clean underline tab bar (no extra pill box nesting) */}
-        <div className="flex items-center gap-1 mt-3 -mb-px overflow-x-auto">
+        {/* 4 spacious unclipped underline tabs */}
+        <div className="flex items-center gap-1 mt-2.5 -mb-px">
           {tabs.map((tabItem) => {
             const active = activeTab === tabItem.key
             return (
@@ -1126,20 +1401,20 @@ export function StepInspector({
                 key={tabItem.key}
                 type="button"
                 onClick={() => onTabChange(tabItem.key)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 text-[12px] border-b-2 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11.5px] border-b-2 transition-colors cursor-pointer whitespace-nowrap"
                 style={{
                   borderColor: active ? 'var(--accent)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--ink-muted)',
+                  color: active ? 'var(--ink-primary)' : 'var(--ink-muted)',
                   fontWeight: active ? 600 : 500,
                 }}
               >
                 <span>{tabItem.label}</span>
                 {typeof tabItem.count === 'number' && tabItem.count > 0 && (
                   <span
-                    className="text-[10px] font-mono-num px-1.5 py-0.2 rounded-full"
+                    className="text-[10px] font-mono-num px-1 rounded"
                     style={{
-                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-hover)',
-                      color: active ? 'var(--accent)' : 'var(--ink-muted)',
+                      backgroundColor: 'var(--bg-hover)',
+                      color: 'var(--ink-muted)',
                     }}
                   >
                     {tabItem.count}
@@ -1162,7 +1437,18 @@ export function StepInspector({
         ) : activeTab === 'events' ? (
           <EventTimeline events={stepEvents} locale={locale} />
         ) : (
-          <EditorialValue value={tabData ?? null} locale={locale} />
+          <>
+            {activeTab === 'output' && (
+              <DomainSpotlight
+                node={detail.node}
+                output={detail.output}
+                input={detail.input}
+                metric={snapshot.run.metric}
+                locale={locale}
+              />
+            )}
+            <EditorialValue value={tabData ?? null} locale={locale} />
+          </>
         )}
 
         {/* Raw JSON utility footer (only on JSON-backed tabs) */}
@@ -1214,6 +1500,18 @@ export function StepInspector({
             )}
           </div>
         )}
+      </div>
+
+      {/* Subtle keyboard navigation footer */}
+      <div
+        className="px-4 py-2 border-t text-[10.5px] flex items-center justify-between shrink-0 select-none"
+        style={{
+          borderColor: 'var(--border-hairline)',
+          color: 'var(--ink-muted)',
+        }}
+      >
+        <span>{locale === 'en' ? 'Step navigation' : '快速巡检步骤'}</span>
+        <span className="font-mono-num">← / →</span>
       </div>
     </aside>
   )

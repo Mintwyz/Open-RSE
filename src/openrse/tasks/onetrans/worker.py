@@ -74,8 +74,8 @@ def train(base, data, out, cfg, kind):
         2024,
     ]
     if runtime.single_rank_training():
-        # Match the official one-rank launch, including its worker count.
-        args.extend(["--distributed", "--num-workers", 2])
+        # Recompute activations to fit the same microbatch on smaller GPUs.
+        args.extend(["--distributed", "--num-workers", 2, "--activation-checkpoint"])
     runtime.program(base / "scripts/train_kuaisar.py", args, work, env=child_environment(base))
     shutil.copy2(work / "output/best.pt", ck)
 

@@ -29,9 +29,7 @@ class GenerateProposalsStep(WorkflowStep[GenerateInput, ProposalBatch]):
     output_type = ProposalBatch
 
     def validate_result(self, request: GenerateInput, result: ProposalBatch) -> None:
-        size = len(result.proposals)
-        research_line = self.services.config.methods.generate_proposals == "research_line"
-        if size > request.count or (not research_line and size != request.count):
+        if len(result.proposals) != request.count:
             raise ValueError("Generated candidate count differs from configured proposal_count.")
         ids = [proposal.proposal_id for proposal in result.proposals]
         if any(not proposal_id.strip() for proposal_id in ids):

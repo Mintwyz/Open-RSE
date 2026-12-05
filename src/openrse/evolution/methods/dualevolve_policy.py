@@ -3,11 +3,40 @@
 import json
 import math
 from pathlib import Path
+from typing import Annotated
 
-from openrse.contracts import ArtifactBundle, ExperimentResult
+from pydantic import Field
+
+from openrse.contracts import AppConfig, ArtifactBundle, Contract, ExperimentPlan, ExperimentResult, ResearchContext
+from openrse.methods import MethodServices, RoundDirective
 from openrse.runtime.workspace import file_digest
 from openrse.store import RunStore
 from openrse.workflow import write_json
+
+
+POLICY_ID = "dualevolve"
+
+
+class DualEvolveConfig(Contract):
+    beam_widths: list[Annotated[int, Field(ge=1, le=10)]] = Field(
+        default_factory=lambda: [3, 2, 1], min_length=1, max_length=8
+    )
+    noise_floor: float = Field(default=0.001, ge=0)
+    refinement_margin: float = Field(default=0.001, ge=0)
+    cost_coefficient: float = Field(default=0.5, ge=0)
+    backtrack_after: int = Field(default=1, ge=1)
+    rotate_start_every: int = Field(default=2, ge=1)
+    stop_after_nonpromoting: int | None = Field(default=2, ge=1)
+    grading_repetitions: int = Field(default=3, ge=1, le=5)
+
+
+def validate_dualevolve_policy(config: AppConfig, leaves: set[str]) -> None:
+    if (config.scenario.source_mode != "source" or config.probe_selection != "implementation"
+            or "select_proposal.probe_screening" not in leaves):
+        raise ValueError("DualEvolve requires source mode and measured implementation reuse via probe_screening.")
+    options = DualEvolveConfig.model_validate(config.method_configs.get(POLICY_ID, {}))
+    if config.budget.max_rounds % len(options.beam_widths):
+        raise ValueError("DualEvolve's round budget must allow whole candidate groups.")
 
 
 def promotion_gate(gain, seconds, incumbent_seconds, noise_floor, cost_coefficient):
@@ -49,11 +78,48 @@ def _training_cost(store, result):
     return record["elapsed_seconds"]
 
 
-class DualEvolveLineage:
-    def __init__(self, config, store):
-        self.config = config.dualevolve
-        self.scenario = config.scenario
-        self.store = store
+class DualEvolveSearchPolicy:
+    def __init__(self, services: MethodServices):
+        self.config = services.method_config(POLICY_ID, DualEvolveConfig)
+        self.scenario = services.config.scenario
+        self.store = services.store
+
+    def prepare_round(self, ctx: ResearchContext, round_number: int) -> RoundDirective:
+        ctx, backtrack = self._lineage_context(ctx, round_number)
+        update = ctx.capabilities.get("dualevolve_orchestration")
+        rules = []
+        if update is not None:
+            report = json.loads(update.artifacts["report"].read_bytes())
+            if report["protocol"] == ctx.scenario.protocol_id:
+                rules = report["rules"]
+                if rules:
+                    key = f"dualevolve:rule_use:{ctx.round_id}"
+                    use = {"round_id": ctx.round_id, "version": update.version,
+                           "rule_ids": [rule["id"] for rule in rules]}
+                    if self.store.put_once(key, use):
+                        self.store.add_event("dualevolve_rules_used", use)
+        guidance = [f"DualEvolve {rule['layer']} rule {rule['id']}: {rule['text']}" for rule in rules]
+        if backtrack:
+            guidance.append(backtrack)
+        if guidance:
+            # Probe screening builds its own scope from the scenario in the round context.
+            scenario = ctx.scenario.model_copy(update={"constraints": [*ctx.scenario.constraints, *guidance]})
+            ctx = ctx.model_copy(update={"scenario": scenario})
+        _, slot, _ = self.position(round_number)
+        return RoundDirective(ctx=ctx, proposal_count=self.config.beam_widths[slot])
+
+    def allow_subexperiment(self, plan: ExperimentPlan, ctx: ResearchContext) -> bool:
+        return (plan.kind == "probe" and plan.protocol_id == ctx.scenario.protocol_id
+                and ctx.champion is not None and plan.parent_id == ctx.champion.experiment_id)
+
+    def should_stop(self, round_number: int) -> str | None:
+        group, slot, _ = self.position(round_number)
+        if slot + 1 == len(self.config.beam_widths):
+            boundary = self.store.get(f"dualevolve:promotion:{group}", {})
+            limit = self.config.stop_after_nonpromoting
+            if limit is not None and boundary.get("nonpromoting", 0) >= limit:
+                return "dualevolve_stagnation"
+        return None
 
     def position(self, number):
         width = len(self.config.beam_widths)
@@ -69,7 +135,7 @@ class DualEvolveLineage:
             return None
         return value if self.scenario.direction == "max" else -value
 
-    def context(self, ctx, number):
+    def _lineage_context(self, ctx, number):
         group, slot, start = self.position(number)
         key = f"dualevolve:group:{group}:start"
         if slot == 0:
@@ -100,7 +166,7 @@ class DualEvolveLineage:
                         "mechanism from the last failed or non-improving direction.")
         return ctx.model_copy(update={"champion": _model(self.store, prior["next_parent"])}), guidance
 
-    def empty_result(self, ctx):
+    def on_no_proposal(self, ctx: ResearchContext, round_number: int) -> ExperimentResult:
         terminal = self.store.get(f"round:{ctx.round_id}:terminal") or {}
         result = ExperimentResult(
             experiment_id=f"exp-{ctx.round_id}", round_id=ctx.round_id, kind="formal",
@@ -111,7 +177,8 @@ class DualEvolveLineage:
         self.store.put_once(f"result:{result.experiment_id}", result.model_dump(mode="json"))
         return result
 
-    def record(self, ctx, result, number):
+    def settle_trial(self, ctx: ResearchContext, result: ExperimentResult, round_number: int) -> None:
+        number = round_number
         group, slot, start = self.position(number)
         prior = self.store.get(f"dualevolve:lineage:{number - 1}", {}) if slot else {}
         selection = self.store.get(f"step:{ctx.round_id}:select_proposal", {}).get("output", {})
@@ -139,9 +206,8 @@ class DualEvolveLineage:
             "retained": retained, "best_low": best_low, "stagnant": stagnant,
             "next_parent": successor, "backtracked": backtracked,
         })
-        if slot + 1 < len(self.config.beam_widths):
-            return None
-        return self._finish_group(group, start, number)
+        if slot + 1 == len(self.config.beam_widths):
+            self._finish_group(group, start, number)
 
     def _finish_group(self, group, start, number):
         incumbent = _model(self.store, self.store.get(f"dualevolve:group:{group}:start")["incumbent"])
@@ -167,4 +233,3 @@ class DualEvolveLineage:
             self.store.update_champion(winner.model_dump(mode="json"), self.scenario.direction,
                                        self.scenario.metric, self.scenario.protocol_id)
         write_json(self.store.run_dir / "dualevolve" / f"round-{group:03d}-promotion.json", summary)
-        return summary

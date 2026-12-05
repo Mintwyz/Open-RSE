@@ -14,7 +14,7 @@ from openrse.evolution import EvolutionModule
 from openrse.execution import ExecutionModule
 from openrse.proposal import ProposalModule
 from openrse.proposal.methods import ProbeSelectionError
-from openrse.methods import MethodRegistry, MethodServices
+from openrse.methods import MethodRegistry, MethodServices, RoundDirective
 from openrse.runtime.agent_runner import MiniAgentRunner
 from openrse.runtime.budget import BudgetExceeded, budget_session
 from openrse.runtime.llm import InvalidPlanOutput, JsonReasoner
@@ -25,6 +25,36 @@ from openrse.tasks.base import InvalidProposalAction
 from openrse.runtime.jobs import LocalJobRunner
 from openrse.runtime.workspace import copy_workspace, file_digest, source_digest
 from openrse.workflow import write_json
+
+
+class GreedySearchPolicy:
+    """Default single-parent greedy hill-climbing; deterministic settlement precedes LLM evolution."""
+
+    def __init__(self, services: MethodServices):
+        self.services = services
+
+    def prepare_round(self, ctx: ResearchContext, round_number: int) -> RoundDirective:
+        return RoundDirective(ctx=ctx)
+
+    def allow_subexperiment(self, plan: ExperimentPlan, ctx: ResearchContext) -> bool:
+        return plan.kind == "probe"
+
+    def on_no_proposal(self, ctx: ResearchContext, round_number: int) -> ExperimentResult | None:
+        return None
+
+    def settle_trial(self, ctx: ResearchContext, result: ExperimentResult, round_number: int) -> None:
+        if result.kind != "probe":
+            margin = getattr(self.services.adapter, "promotion_margin", 0.0)
+            self.services.store.update_champion(
+                result.model_dump(mode="json"),
+                self.services.config.scenario.direction,
+                self.services.config.scenario.metric,
+                self.services.config.scenario.protocol_id,
+                min_gain=margin,
+            )
+
+    def should_stop(self, round_number: int) -> str | None:
+        return None
 
 
 class ResearchOrchestrator:
@@ -97,15 +127,19 @@ class ResearchOrchestrator:
             write_json(self.run_dir / "definition.resolved.json", preview_definition(self.config))
             save_config(self.config, self.run_dir / "config.resolved.yaml")
             reasoner, runner = JsonReasoner(self.config.model, ledger), MiniAgentRunner(self.config.model, ledger)
-            # The shared execution service allows future selectors to run probes without
-            # constructing another controller or bypassing the shared budget/store.
+            policy = None
+
+            # The shared execution service allows selectors and search policies to run
+            # authorized subexperiments without bypassing the shared budget/store.
             def run_experiment(plan, ctx):
-                if plan.kind != "probe":
+                allowed = policy.allow_subexperiment(plan, ctx) if policy is not None else (plan.kind == "probe")
+                if not allowed:
                     raise ValueError("Selection subexperiments must have kind=probe.")
                 return execution.run(plan, ctx)
 
             services = MethodServices(config=self.config, store=store, reasoner=reasoner,
                 runner=runner, jobs=LocalJobRunner(ledger, (self.config.model.api_key_env, self.config.model.api_base_env), device=device), adapter=adapter, run_experiment=run_experiment)
+            policy = self.registry.bind_policy(self.config.search_policy, services)
             execution = ExecutionModule(services, self.registry)
             proposal = ProposalModule(services, self.registry)
             evolution = EvolutionModule(services, self.registry)
@@ -128,46 +162,32 @@ class ResearchOrchestrator:
                     raise RuntimeError("Baseline failed; inspect run records before starting research.")
                 store.update_champion(baseline.model_dump(mode="json"), self.config.scenario.direction,
                                       self.config.scenario.metric, self.config.scenario.protocol_id)
-                lineage = None
-                if self.config.dualevolve and not baseline_only:
-                    from openrse.dualevolve import DualEvolveLineage
-
-                    lineage = DualEvolveLineage(self.config, store)
                 for number in range(1, (0 if baseline_only else self.config.budget.max_rounds) + 1):
                     round_id = f"{number:03d}"
                     if store.get(f"round:{round_id}:complete"):
-                        if lineage and store.get("dualevolve:stopped_after") == number:
-                            reason = "dualevolve_stagnation"
+                        stop_reason = policy.should_stop(number)
+                        if stop_reason is not None:
+                            reason = stop_reason
                             break
                         continue
                     ledger.check()
-                    ctx = self._context(store, round_id)
-                    count, guidance = None, None
-                    if lineage:
-                        ctx, guidance = lineage.context(ctx, number)
-                        count = self.config.dualevolve.beam_widths[lineage.position(number)[1]]
+                    directive = policy.prepare_round(self._context(store, round_id), number)
+                    ctx = directive.ctx
                     store.put_once(f"round:{round_id}:context", ctx.model_dump(mode="json"))
                     # Reload the exact original context if resuming mid-round.
                     ctx = ResearchContext.model_validate(store.get(f"round:{round_id}:context"))
-                    if lineage:
-                        result = self._research_trial(store, ledger, proposal, execution, ctx,
-                                                      count=count, guidance=guidance)
-                    else:
-                        result = self._research_trial(store, ledger, proposal, execution, ctx)
+                    result = self._research_trial(store, ledger, proposal, execution, ctx,
+                                                  count=directive.proposal_count,
+                                                  constraints=directive.constraints)
                     if result is None:
-                        if lineage is None:
+                        result = policy.on_no_proposal(ctx, number)
+                        if result is None:
                             reason = "no_viable_proposal"
                             break
-                        result = lineage.empty_result(ctx)
                     if self.config.scenario.source_mode == "source" and result.disposition == "framework_error":
                         reason = "framework_error"
                         break
-                    boundary = None
-                    if lineage:
-                        boundary = lineage.record(ctx, result, number)
-                    elif result.kind != "probe":
-                        store.update_champion(result.model_dump(mode="json"), self.config.scenario.direction,
-                                              self.config.scenario.metric, self.config.scenario.protocol_id)
+                    policy.settle_trial(ctx, result, number)
                     try:
                         evolution.run(result, ctx)
                     except BudgetExceeded:
@@ -176,13 +196,10 @@ class ResearchOrchestrator:
                         store.set(f"round:{round_id}:evolution_error", type(exc).__name__)
                         reason = "evolution_failed"
                         break
-                    if boundary:
-                        limit = self.config.dualevolve.stop_after_nonpromoting
-                        if limit is not None and boundary["nonpromoting"] >= limit:
-                            store.set("dualevolve:stopped_after", number)
                     store.set(f"round:{round_id}:complete", True)
-                    if lineage and store.get("dualevolve:stopped_after") == number:
-                        reason = "dualevolve_stagnation"
+                    stop_reason = policy.should_stop(number)
+                    if stop_reason is not None:
+                        reason = stop_reason
                         break
                 else:
                     reason = "baseline_only" if baseline_only else "max_rounds"
@@ -205,8 +222,8 @@ class ResearchOrchestrator:
                 store.set("status", "interrupted" if isinstance(exc, KeyboardInterrupt) or getattr(exc, "resumable_check", False) else "failed")
                 store.add_event("controller_error", {"error_type": type(exc).__name__})
                 raise
-            if (not baseline_only and reason in {"max_rounds", "dualevolve_stagnation"} and hasattr(adapter, "holdout_command")
-                    and not store.get("holdout")):
+            if (not baseline_only and (reason == "max_rounds" or getattr(policy, "allows_holdout", lambda r: False)(reason))
+                    and hasattr(adapter, "holdout_command") and not store.get("holdout")):
                 winner = ExperimentResult.model_validate(store.get("champion"))
                 holdout = self.run_dir / "holdout"
                 holdout.mkdir(exist_ok=True)
@@ -224,7 +241,7 @@ class ResearchOrchestrator:
         store.finish_run(summary)
         return summary
 
-    def _research_trial(self, store, ledger, proposal, execution, ctx, *, count=None, guidance=None):
+    def _research_trial(self, store, ledger, proposal, execution, ctx, *, count=None, constraints=()):
         round_key = f"round:{ctx.round_id}"
         active = store.get(f"{round_key}:active_plan")
         if active:
@@ -247,10 +264,10 @@ class ResearchOrchestrator:
             blocked = store.get(blocked_key)
             if blocked is None:
                 try:
-                    if count is None and guidance is None:
+                    if count is None and not constraints:
                         plan = proposal.run(ctx)
                     else:
-                        plan = proposal.run(ctx, count=count, guidance=guidance)
+                        plan = proposal.run(ctx, count=count, constraints=constraints)
                 except ProbeSelectionError as exc:
                     blocked = {"reason": str(exc), "evidence": exc.evidence}
                     store.set(blocked_key, blocked)

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from openrse.contracts import CommandSpec, ExperimentPlan, ScenarioSpec
 
@@ -10,6 +10,9 @@ class InvalidProposalAction(ValueError):
 
 class TaskAdapter(Protocol):
     def inspect(self, scenario: ScenarioSpec) -> dict: ...
+    def source_layout(self, scenario: ScenarioSpec) -> dict[str, Any]: ...
+    def editable_files(self, scenario: ScenarioSpec, workspace: Path | None = None,
+                       *, suffixes: tuple[str, ...] | None = None) -> dict[str, Path]: ...
     def checks_command(self, scenario: ScenarioSpec, workspace: Path) -> CommandSpec: ...
     def training_command(self, scenario: ScenarioSpec, plan: ExperimentPlan,
                          workspace: Path, artifacts: Path) -> CommandSpec: ...

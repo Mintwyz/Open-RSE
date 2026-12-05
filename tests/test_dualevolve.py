@@ -9,13 +9,12 @@ from openrse.contracts import (
     ArtifactBundle, CapabilityUpdate, DistilledExperience, EvidenceBundle, ExperimentPlan, ExperimentResult,
     PlanDetails, ProposalSpec, ResearchContext, ResearchFeedback,
 )
-from openrse.dualevolve import DualEvolveLineage, promotion_gate
+from openrse.evolution.methods.dualevolve_policy import DualEvolveSearchPolicy, promotion_gate
 from openrse.evolution.flow import EvolutionModule
 from openrse.evolution.interfaces import UpdateInput
 from openrse.evolution.methods.dualevolve import delayed_credit, posterior
 from openrse.evolution.methods.updates import ResearchToolsUpdater
 from openrse.methods import MethodServices, build_registry
-from openrse.proposal.methods.common import active_rule_content
 from openrse.store import RunStore
 
 
@@ -63,42 +62,43 @@ class DualEvolveTest(TestCase):
 
     def test_lineage_advances_without_promoting_and_backtracks_on_low_rung_stagnation(self):
         config = load_config(CONFIG)
-        config.dualevolve.beam_widths = [2, 2, 1]
+        config.method_configs["dualevolve"]["beam_widths"] = [2, 2, 1]
         with TemporaryDirectory() as temp, RunStore(Path(temp)) as store:
             make = lambda exp, rd, score, kind: self.make_result(config, store, exp, rd, score, kind)
             baseline = make("baseline", "000", 0.2, "baseline")
             store.set("champion", baseline.model_dump(mode="json"))
-            policy = DualEvolveLineage(config, store)
+            policy = DualEvolveSearchPolicy(MethodServices(config, store, ProcessReasoner()))
             ctx = ResearchContext(run_dir=store.run_dir, round_id="001", scenario=config.scenario, champion=baseline)
-            first, _ = policy.context(ctx, 1)
+            first = policy.prepare_round(ctx, 1).ctx
             make("probe-001-0", "001", 0.21, "probe")
             high = make("exp-001", "001", 0.205, "formal")
             store.set("step:001:select_proposal", {"output": {"probe_experiment_id": "probe-001-0"}})
-            self.assertIsNone(policy.record(first, high, 1))
+            policy.settle_trial(first, high, 1)
             self.assertEqual(store.get("champion")["experiment_id"], "baseline")
 
-            second, _ = policy.context(ctx.model_copy(update={"round_id": "002"}), 2)
+            second = policy.prepare_round(ctx.model_copy(update={"round_id": "002"}), 2).ctx
             self.assertEqual(second.champion.experiment_id, "exp-001")
             make("probe-002-0", "002", 0.20, "probe")
             worse = make("exp-002", "002", 0.201, "formal")
             store.set("step:002:select_proposal", {"output": {"probe_experiment_id": "probe-002-0"}})
-            self.assertIsNone(policy.record(second, worse, 2))
+            policy.settle_trial(second, worse, 2)
 
-            third, guidance = policy.context(ctx.model_copy(update={"round_id": "003"}), 3)
+            third = policy.prepare_round(ctx.model_copy(update={"round_id": "003"}), 3).ctx
             self.assertEqual(third.champion.experiment_id, "exp-001")
-            self.assertIn("stalled", guidance)
+            self.assertTrue(any("stalled" in rule for rule in third.scenario.constraints))
             final = make("exp-003", "003", 0.199, "formal")
-            with patch("openrse.dualevolve._training_cost", return_value=1.0):
-                decision = policy.record(third, final, 3)
+            with patch("openrse.evolution.methods.dualevolve_policy._training_cost", return_value=1.0):
+                policy.settle_trial(third, final, 3)
+            decision = store.get("dualevolve:promotion:1")
             self.assertEqual(decision["winner"], "exp-001")
             self.assertTrue(decision["promote"])
             self.assertEqual(store.get("champion")["experiment_id"], "exp-001")
 
     def test_registered_updater_uses_process_evidence_and_exports_rules_to_next_round(self):
         config = load_config(CONFIG)
-        config.dualevolve.beam_widths = [1]
-        config.dualevolve.grading_repetitions = 1
-        config.dualevolve.stop_after_nonpromoting = None
+        config.method_configs["dualevolve"]["beam_widths"] = [1]
+        config.method_configs["dualevolve"]["grading_repetitions"] = 1
+        config.method_configs["dualevolve"]["stop_after_nonpromoting"] = None
         config.budget.max_rounds = 2
         config.methods.distill_experience = "facts_only"
         config.harnesses.pop("distill_experience.reflective_summary")
@@ -133,10 +133,39 @@ class DualEvolveTest(TestCase):
                                     for key, value in store.get("capabilities").items()}
                     ctx = ctx.model_copy(update={"round_id": "002", "memory_version": store.get("memory_version"),
                                                  "capabilities": capabilities})
-                    self.assertTrue(any(rule.get("origin") == "menu" for rule in active_rule_content(services, ctx)))
+                    directive = DualEvolveSearchPolicy(services).prepare_round(ctx, 2)
+                    self.assertTrue(any("Retain a matched short-budget control" in rule
+                                        for rule in directive.ctx.scenario.constraints))
+                    rule_id = next(rule["id"] for rule in report["rules"] if rule["origin"] == "menu")
+                    self.assertIn(rule_id, store.get("dualevolve:rule_use:002")["rule_ids"])
                 else:
                     self.assertEqual(report["credit"]["action"], "HARNESS")
                     self.assertAlmostEqual(report["credit"]["utility"], 0.0)
+
+    def test_settled_champion_survives_failed_reflection(self):
+        config = load_config(CONFIG)
+        config.method_configs["dualevolve"]["beam_widths"] = [1]
+        registry = build_registry()
+
+        class FailedReflection:
+            def complete(self, task, payload, response_type):
+                raise RuntimeError("reflection provider failed")
+
+        with TemporaryDirectory() as temp, RunStore(Path(temp)) as store:
+            services = MethodServices(config, store, FailedReflection())
+            baseline = self.make_result(config, store, "baseline", "000", 0.2, "baseline")
+            candidate = self.make_result(config, store, "exp-001", "001", 0.21, "formal")
+            store.set("champion", baseline.model_dump(mode="json"))
+            ctx = ResearchContext(run_dir=store.run_dir, round_id="001", scenario=config.scenario, champion=baseline)
+            policy = DualEvolveSearchPolicy(services)
+            ctx = policy.prepare_round(ctx, 1).ctx
+            with patch("openrse.evolution.methods.dualevolve_policy._training_cost", return_value=1.0):
+                policy.settle_trial(ctx, candidate, 1)
+            with self.assertRaisesRegex(RuntimeError, "reflection provider failed"):
+                EvolutionModule(services, registry).run(candidate, ctx)
+            self.assertEqual(store.get("champion")["experiment_id"], candidate.experiment_id)
+            self.assertTrue(store.get("dualevolve:promotion:1")["promote"])
+            self.assertIsNone(store.get("dualevolve:outer"))
 
     def test_existing_research_tools_do_not_assign_delayed_process_credit(self):
         config = load_config(CONFIG)
