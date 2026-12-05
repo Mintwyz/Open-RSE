@@ -18,9 +18,9 @@ scenario:
   constraints:
   - Use validation evidence only; preserve data preparation and the scorer.
   - Keep candidate trials within the same frozen training and evaluation budget.
-  - 'Full-data comparison: all available training users, maximum 50 epochs with the
-    original early stopping. Preserve shared resource controls; do not add a user
-    subset or optimizer-step cap.'
+  - 'Short mechanism case: every candidate shares the typed execution limits (512
+    training users, one epoch, at most 20 optimizer steps); keep the complete fixed
+    validation population.'
   execution:
     max_epochs: 1
     max_optimizer_steps: 20
